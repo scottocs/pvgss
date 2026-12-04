@@ -11,7 +11,8 @@ from statistics import median
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input', type=Path, default=Path('paper/fair_swap_gas.csv'))
 parser.add_argument('--summary', type=Path, default=Path('paper/fair_swap_summary.csv'))
-parser.add_argument('--tex', type=Path, default=Path('paper/figures/fair_swap_results.tex'))
+parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'), help='manuscript to update')
+parser.add_argument('--summary-only', action='store_true', help='write CSV medians without updating the manuscript')
 args = parser.parse_args()
 runs = defaultdict(dict)
 with args.input.open(newline='') as f:
@@ -43,7 +44,7 @@ for (scheme, n, t, run), ops in runs.items():
     recovery_determine = one('recovery', 'determine')
     metrics = dict(create_session=create, commit=commits[0], release=releases[0],
                    commit_plus_release=commits[0]+releases[0], complain=complaint,
-                   watcher_open=median(watcher), release_recovered=recovered,
+                   watcher_open=median(watcher), watcher_open_total=sum(watcher), release_recovered=recovered,
                    recovery_completion=recovered+recovery_determine,
                    determine_optimistic=optimistic_determine, determine_recovery=recovery_determine,
                    optimistic_total=create+sum(commits)+sum(releases)+optimistic_determine,
@@ -59,6 +60,9 @@ with args.summary.open('w', newline='') as f:
     w.writerow(['scheme','n','t','operation','runs','median_gas','min_gas','max_gas'])
     for (scheme,n,t,op), samples in sorted(values.items()):
         w.writerow([scheme,n,t,op,len(samples),int(median(samples)),min(samples),max(samples)])
+if args.summary_only:
+    print(f'Wrote {len(summary)} application medians to {args.summary}')
+    raise SystemExit(0)
 ns = sorted({key[1] for key in summary})
 ts = {key[2] for key in summary}
 if len(ts) != 1:
@@ -92,7 +96,8 @@ lines += [r'\newcommand{\contractcosttable}{%',r'\begin{table*}[!h]',r'\centerin
           r'\setlength{\tabcolsep}{3pt}',r'\begin{tabular}{|l|r|r|r|r|r|r|r|r|}',r'\hline',
           r'Operation & \multicolumn{2}{c|}{\(n=1\)} & \multicolumn{2}{c|}{\(n=10\)} & \multicolumn{2}{c|}{\(n=19\)} & \multicolumn{2}{c|}{\(n=28\)}\\',
           r'\cline{2-9}',r' & Gas & USD & Gas & USD & Gas & USD & Gas & USD\\',r'\hline']
-for op,label in [('commit_plus_release',r'\(\mathsf{commit}+\mathsf{release}\) (Shamir exact)'),
+for op,label in [('release',r'\(\mathsf{release}\)'),
+                 ('commit',r'\(\mathsf{commit}\) (Shamir exact)'),
                  ('complain',r'\(\mathsf{complain}\)'),('recovery_completion','Recovery completion'),
                  ('watcher_open','Watcher opening')]:
     if all(('sss-exact',n,t,op) in summary for n in [1,10,19,28]):
@@ -106,8 +111,13 @@ if 28 in ns:
     lines += [rf'\newcommand{{\swapCommitReleaseMax}}{{{num(gas("sss-exact",28,"commit_plus_release"))}}}',
               rf'\newcommand{{\swapOptimisticTotalMax}}{{{num(gas("sss-exact",28,"optimistic_total"))}}}',
               rf'\newcommand{{\swapRecoveryTotalMax}}{{{num(gas("sss-exact",28,"recovery_total"))}}}']
-args.tex.parent.mkdir(parents=True, exist_ok=True)
-args.tex.write_text('\n'.join(lines)+'\n')
+begin, end = '% BEGIN FAIR SWAP DATA', '% END FAIR SWAP DATA'
+manuscript = args.tex.read_text()
+if manuscript.count(begin) != 1 or manuscript.count(end) != 1:
+    raise ValueError('expected one fair-swap data block in the manuscript')
+prefix, body = manuscript.split(begin, 1)
+_, suffix = body.split(end, 1)
+args.tex.write_text(prefix + begin + '\n' + '\n'.join(lines) + '\n' + end + suffix)
 print(f'Wrote {len(summary)} application medians to {args.summary} and {args.tex}')
 
 metadata_path = args.input.with_suffix('.json')
@@ -115,7 +125,6 @@ if metadata_path.exists():
     meta = json.loads(metadata_path.read_text())
     meta['scenario_isolation'] = 'evm_snapshot/revert; receipt gas is collected before branch reversion, so reverted-branch hashes need not remain queryable.'
     meta['usd_conversion'] = {'gas_price_gwei': 0.121, 'eth_price_usd': 1933, 'reference_date': '2026-07-22'}
-    hashes = meta.setdefault('artifacts_sha256', {})
-    for artifact in [args.input, args.summary, args.tex]:
-        hashes[str(artifact)] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    meta['artifacts_sha256'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+                                for p in [args.input, args.summary]}
     metadata_path.write_text(json.dumps(meta, indent=2)+'\n')

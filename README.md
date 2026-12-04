@@ -118,6 +118,13 @@ Version: 0.8.25-develop
 
     Fair-swap gas and PVGSS timings are stored in separate CSV files.
 
+    For `t=floor(n/2)+1`, keep the results separate from the `t=1` figures:
+
+    ```bash
+    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -t 0 -repeat 3 -out paper/fair_swap_majority_gas.csv
+    python3 scripts/summarize_fair_swap.py --input paper/fair_swap_majority_gas.csv --summary paper/fair_swap_majority_summary.csv --summary-only
+    ```
+
 7. Run the main.go
     ```bash
     go run main.go
@@ -162,18 +169,18 @@ Based on the proposed Publicly Verifiable Generalized Secret Sharing (PVGSS) sch
 Take two exchangers, i.e., Alice and Bob, and `n` watchers as an example. The DEX optimistically runs in two communication rounds for Alice and Bob, as shown by below Figure. 
 
 <div align="center"> 
-<img src="https://github.com/scottocs/pvgss/blob/main/images/dex_overview.png?v=2"  width="70%" />
+<img src="images/dex_overview.png" alt="Fair swap with direct witness release and on-demand watcher recovery" width="70%" />
 </div>
 
 
-In the first round, each exchanger commits to a secret using `PVGSSShare`, where all the `n+2` entities are considered as shareholders. The correctness of the commitment is guaranteed by the `PVGSSVerify` algorithm. The access structure is designed as `(2 of (Alice, Bob, (t of (W_1, W_2, ... , W_n))))`, as shown by below Figure. 
+In the first round, each exchanger escrows its tokens and commits to a secret using `PVGSSShare`, with all `n+2` entities as shareholders. Joint verification checks the PVGSS proof and binds a public root tag to the shared secret. The access structure is designed as `(2 of (Alice, Bob, (t of (W_1, W_2, ... , W_n))))`, as shown by below Figure.
 
 <div align="center"> 
 <img src="https://github.com/scottocs/pvgss/blob/main/images/dex_acp.png?v=2" width="40%" />
 </div>
 
 
-In the second round, each exchanger reveals its decrypted share using `PVGSSPreRecon`. The correctness of share decryption is ensured by `PVGSSKeyVrf`. Then, both Alice and Bob jointly recover each other's secrets using `PVGSSRecon`.
+In the second round, each exchanger directly releases its root witness. The contract verifies both witnesses against their root tags and atomically exchanges the escrowed tokens.
 
-In the pessimistic occasion where a player complains to the watchers, who will be involved to resolve dispute using `PVGSSPreRecon`.
-Note that the access structure of the DEX not only tolerates a faulty exchanger but also tolerates `n-t` faulty watchers.
+If one exchanger releases and the other aborts, the releasing exchanger complains and `t` watchers provide verifiable shares using `PVGSSPreRecon` and `PVGSSKeyVrf`. The complainant combines these with its local share using `PVGSSRecon` and submits the recovered witness before the deadline. Missing releases at the deadline lead to refunds.
+Recovery tolerates an aborting exchanger and up to `n-t` unavailable watchers, provided the recovery calls are included in time.

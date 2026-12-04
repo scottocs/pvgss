@@ -11,7 +11,7 @@ from statistics import median
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input', type=Path, default=Path('paper/bench_pvgss_ref36.csv'))
 parser.add_argument('--summary', type=Path, default=Path('paper/bench_pvgss_ref36_summary.csv'))
-parser.add_argument('--tex', type=Path, default=Path('paper/figures/ref36_results.tex'))
+parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'), help='manuscript to update')
 parser.add_argument('--repeats', type=int, default=3)
 args = parser.parse_args()
 
@@ -74,6 +74,11 @@ lines = ['% Measured common-policy medians from bench_pvgss_ref36.csv.']
 for macro, key in series.items():
     coordinates = ' '.join(f'({n},{medians[key, n]:.6f})' for n in counts)
     lines.append('\\newcommand{\\' + macro + '}{' + coordinates + '}')
-args.tex.parent.mkdir(parents=True, exist_ok=True)
-args.tex.write_text('\n'.join(lines) + '\n')
+begin, end = '% BEGIN PVGSS DATA', '% END PVGSS DATA'
+manuscript = args.tex.read_text()
+if manuscript.count(begin) != 1 or manuscript.count(end) != 1:
+    raise ValueError('expected one PVGSS data block in the manuscript')
+prefix, body = manuscript.split(begin, 1)
+_, suffix = body.split(end, 1)
+args.tex.write_text(prefix + begin + '\n' + '\n'.join(lines) + '\n' + end + suffix)
 print(f'Validated {len(summary) * args.repeats} measurements in {len(summary)} data points.')

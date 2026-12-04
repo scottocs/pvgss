@@ -9,5 +9,6 @@ compile/contract/PVETH/PVETH.go
 compile/contract/PVUSDT/PVUSDT.go
 log.txt
 paper/
+/output/pdf/
 compile/contract/FairSwap/FairSwap.go
 **/*.bin-runtime
