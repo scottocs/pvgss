@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ type benchCase struct {
 func main() {
 	testing.Init()
 	flag.BoolVar(&compareRef36, "compare-ref36", false, "include the Type-3 port of Mashhadi [36] under a common Q2 policy")
-	outPath := flag.String("out", "paper/bench_pvgss.csv", "CSV output path")
+	outPath := flag.String("out", "results/pvgss/bench_pvgss.csv", "CSV output path")
 	nValues := flag.String("n", "4,8,16,32,64,128,256,512", "comma-separated watcher counts")
 	repeats := flag.Int("repeat", 3, "benchmark repeats per data point")
 	figures := flag.String("figures", "12,13,14,15", "comma-separated figure ids to run")
@@ -50,6 +51,7 @@ func main() {
 	}
 	figureSet := parseSet(*figures)
 
+	must(os.MkdirAll(filepath.Dir(*outPath), 0o755))
 	f, err := os.Create(*outPath)
 	must(err)
 	defer f.Close()

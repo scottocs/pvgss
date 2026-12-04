@@ -1,0 +1,66 @@
+{
+  "source": {
+    "citation": "Mashhadi, Information Sciences 378 (2017), 99\u2013108",
+    "doi": "10.1016/j.ins.2016.10.040",
+    "section": "4 (distribution, distribution verification, opening verification, reconstruction)",
+    "pdf_sha256": "33b1c66fa335e43be6f85940fe11500de569b054f33ca82ba45273c023cc66ac",
+    "commitment_definition": "C_j = g^{rho_j}, as made explicit in Lemma 1 and Section 5.3"
+  },
+  "environment": {
+    "cpu": "Apple M4",
+    "memory_bytes": 17179869184,
+    "os": "macOS 26.5.2 (25F84)",
+    "go": "go1.25.4 darwin/amd64",
+    "backend": "repository pvgss/bn128 for all schemes"
+  },
+  "timing": {
+    "repetitions": 3,
+    "aggregation": "median",
+    "calibration": "Go testing.Benchmark, benchtime 1s",
+    "setup": "keys, fixed policy, fixture creation excluded",
+    "share": "fresh randomness, sharing, commitments, ciphertexts and full proof generation; matrix conversion included for matrix schemes",
+    "verify": "all m rows; no cached transcript-dependent row products",
+    "opening_verification": "all m leaf openings, decryption and proof generation excluded",
+    "reconstruction": "A and first t watchers; public coefficient preparation excluded for all schemes; final pairing included for [36]",
+    "public_preprocessing": "one untimed invocation per case populates public-policy interpolation/dual-weight caches; [36] public M is prepared at setup; current-transcript row products are always recomputed"
+  },
+  "type3_port": {
+    "commitments": "G1",
+    "ciphertexts_and_openings": "G2",
+    "public_keys": "matching G1/G2 components",
+    "verification": "Pippenger MSM for each public matrix row, two-term pairing-product check per row; no unrandomized cross-row batching",
+    "security_scope": "correctness-preserving Type-3 port for performance comparison; the original Type-1 security theorem is not established for the port",
+    "proactive_refresh": "excluded"
+  },
+  "status": "complete",
+  "started_utc": "2026-12-04T02:06:34.749109+00:00",
+  "command": "go run ./cmd/pvgssbench -compare-ref36 -n 4,8,16,32,64,128,256,512 -repeat 3 -test.benchtime=1s -out /private/tmp/pvgss-powers2/bench_pvgss_ref36.csv",
+  "parameters": {
+    "n": [
+      4,
+      8,
+      16,
+      32,
+      64,
+      128,
+      256,
+      512
+    ],
+    "t": "floor((n+1)/2)",
+    "m": "n+2",
+    "l": "t+1",
+    "policy": "2-of(A,B,t-of(W1,...,Wn))",
+    "reason": "common Q^2 access structure required in Section 4 of [36]"
+  },
+  "implementation_sha256": {
+    "cmd/pvgssbench/main.go": "1e301b8fcf20dfe7e2a0587a551649d47820225dcb203475c4b12ecfb70c7a92",
+    "cmd/pvgssbench/mashhadi.go": "84f359efe0a7570a0ee537e491b1d19a27e505b341772ccea85649ea4122ef21",
+    "crypto/mashhadi/pvss.go": "f0883e7e338ef5f618c8168fe8e0adf72bf3c1b6b7912d3d7d07462801c4d193",
+    "crypto/mashhadi/msm.go": "b90da617234f3f2d18128f128a3f96f3dbb6c3345ff361493b0380f58c890b5f"
+  },
+  "completed_utc": "2026-12-04T02:16:36.786446+00:00",
+  "measured_date_utc": "2026-12-04",
+  "samples": 336,
+  "data_points": 112,
+  "raw_csv_sha256": "1ecf1624a1ad79c49bea08dda1f616753e87e19824cf92d722d168e1072e1e38"
+}

@@ -9,8 +9,8 @@ from statistics import median
 
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--input', type=Path, default=Path('paper/bench_pvgss_ref36.csv'))
-parser.add_argument('--summary', type=Path, default=Path('paper/bench_pvgss_ref36_summary.csv'))
+parser.add_argument('--input', type=Path, default=Path('results/pvgss/bench_pvgss_ref36.csv'))
+parser.add_argument('--summary', type=Path, default=Path('results/pvgss/bench_pvgss_ref36_summary.csv'))
 parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'), help='manuscript to update')
 parser.add_argument('--repeats', type=int, default=3)
 args = parser.parse_args()
@@ -70,7 +70,7 @@ with args.summary.open('w', newline='') as stream:
                      'median_ms', 'min_ms', 'max_ms'])
     writer.writerows(summary)
 
-lines = ['% Measured common-policy medians from bench_pvgss_ref36.csv.']
+lines = [f'% Measured common-policy medians from {args.input.as_posix()}.']
 for macro, key in series.items():
     coordinates = ' '.join(f'({n},{medians[key, n]:.6f})' for n in counts)
     lines.append('\\newcommand{\\' + macro + '}{' + coordinates + '}')

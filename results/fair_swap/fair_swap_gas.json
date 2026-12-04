@@ -1,0 +1,38 @@
+{
+  "chain_id": "1337",
+  "checks": true,
+  "client": "Ganache/v7.9.2/EthereumJS TestRPC/v7.9.2/ethereum-js",
+  "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris",
+  "contract": "0xB7fF03C5a64BB437f8adFEd188bE28145cF058Bd",
+  "created_utc": "2026-12-04T00:43:17Z",
+  "go": "go1.25.4",
+  "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded.",
+  "protocol": "root-tagged fair swap",
+  "repeats": 3,
+  "rpc": "http://127.0.0.1:19545",
+  "runtime_bytes": 13341,
+  "runtime_sha256": "2ae9b37f6ba43e3503b4672f91a80cd9a20385dcb6fd120a719bd8a70559f975",
+  "threshold_flag": 1,
+  "watchers": [
+    1,
+    4,
+    7,
+    10,
+    13,
+    16,
+    19,
+    22,
+    25,
+    28
+  ],
+  "scenario_isolation": "evm_snapshot/revert; receipt gas is collected before branch reversion, so reverted-branch hashes need not remain queryable.",
+  "artifacts_sha256": {
+    "results/fair_swap/fair_swap_gas.csv": "d9b28678c73e4189cdeec81c1e987c65e9d1c52913e275816dd0daba892de0df",
+    "results/fair_swap/fair_swap_summary.csv": "12f79a4eb18045bfa8697f5b222aac5e1b7c85f2f1971d49440c0d479d08dd50"
+  },
+  "usd_conversion": {
+    "gas_price_gwei": 0.121,
+    "eth_price_usd": 1933,
+    "reference_date": "2026-07-22"
+  }
+}

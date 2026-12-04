@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ type row struct {
 
 func main() {
 	endpoint := flag.String("rpc", "http://127.0.0.1:8545", "loopback development-chain RPC")
-	output := flag.String("out", "paper/fair_swap_gas.csv", "application-only raw CSV")
+	output := flag.String("out", "results/fair_swap/fair_swap_gas.csv", "application-only raw CSV")
 	counts := flag.String("n", "1,4,7,10,13,16,19,22,25,28", "watcher counts")
 	repetitions := flag.Int("repeat", 3, "independent sessions per point")
 	threshold := flag.Int("t", 1, "recovery threshold (0: majority)")
@@ -84,6 +85,7 @@ func main() {
 	}
 	r := newRunner(*endpoint, maxN+2)
 	defer r.rpc.Close()
+	must(os.MkdirAll(filepath.Dir(*output), 0o755))
 	f, err := os.Create(*output)
 	must(err)
 	defer f.Close()

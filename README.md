@@ -65,25 +65,25 @@ Version: 0.8.25-develop
 5. Generate reproducible off-chain benchmark CSV 
 
     ```bash
-    go run ./cmd/pvgssbench -out paper/bench_pvgss.csv -repeat 10
+    go run ./cmd/pvgssbench -out results/pvgss/bench_pvgss.csv -repeat 10
     ```
 
     The `-n` flag can be used to override the default watcher counts:
 
     ```bash
-    go run ./cmd/pvgssbench -n 4,8,16 -repeat 5 -out paper/bench_pvgss.csv
+    go run ./cmd/pvgssbench -n 4,8,16 -repeat 5 -out results/pvgss/bench_pvgss.csv
     ```
 
     To regenerate only selected paper figures, pass `-figures`, for example:
 
     ```bash
-    go run ./cmd/pvgssbench -figures 15 -repeat 3 -out paper/bench_pvgss_fig15.csv
+    go run ./cmd/pvgssbench -figures 15 -repeat 3 -out results/pvgss/bench_pvgss_fig15.csv
     ```
 
     Compare PVGSS with Mashhadi [36] (Type 3) in Figures 3–6:
 
     ```bash
-    go run ./cmd/pvgssbench -compare-ref36 -n 4,8,16,32,64,128,256,512 -repeat 3 -out paper/bench_pvgss_ref36.csv
+    go run ./cmd/pvgssbench -compare-ref36 -n 4,8,16,32,64,128,256,512 -repeat 3 -out results/pvgss/bench_pvgss_ref36.csv
     python3 scripts/summarize_ref36.py
     ```
 
@@ -101,7 +101,7 @@ Version: 0.8.25-develop
     Then run:
 
     ```bash
-    go run ./cmd/dexgas -rpc ws://127.0.0.1:8545 -out paper/dex_gas.csv -schemes lsss-exact,sss-exact,lsss-dual,sss-dual
+    go run ./cmd/dexgas -rpc ws://127.0.0.1:8545 -out results/dex/dex_gas.csv -schemes lsss-exact,sss-exact,lsss-dual,sss-dual
     ```
 
     The runner deploys fresh contracts, prepares accounts, uses `evm_increaseTime`
@@ -112,17 +112,17 @@ Version: 0.8.25-develop
 
     ```bash
     bash compile/compile.sh
-    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -out paper/fair_swap_gas.csv -repeat 3
+    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -out results/fair_swap/fair_swap_gas.csv -repeat 3
     python3 scripts/summarize_fair_swap.py
     ```
 
-    Fair-swap gas and PVGSS timings are stored in separate CSV files.
+    PVGSS timings are stored in `results/pvgss/` and fair-swap gas in `results/fair_swap/`.
 
     For `t=floor(n/2)+1`, keep the results separate from the `t=1` figures:
 
     ```bash
-    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -t 0 -repeat 3 -out paper/fair_swap_majority_gas.csv
-    python3 scripts/summarize_fair_swap.py --input paper/fair_swap_majority_gas.csv --summary paper/fair_swap_majority_summary.csv --summary-only
+    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -t 0 -repeat 3 -out results/fair_swap/fair_swap_majority_gas.csv
+    python3 scripts/summarize_fair_swap.py --input results/fair_swap/fair_swap_majority_gas.csv --summary results/fair_swap/fair_swap_majority_summary.csv --summary-only
     ```
 
 7. Run the main.go

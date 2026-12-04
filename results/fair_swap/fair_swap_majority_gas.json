@@ -1,0 +1,39 @@
+{
+  "chain_id": "1337",
+  "checks": true,
+  "client": "Ganache/v7.9.2/EthereumJS TestRPC/v7.9.2/ethereum-js",
+  "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris",
+  "contract": "0xA9cED9C38A0a653193a0E571f222Cba306eA11F1",
+  "created_utc": "2026-12-04T03:25:30Z",
+  "go": "go1.25.4",
+  "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded.",
+  "protocol": "root-tagged fair swap",
+  "repeats": 3,
+  "rpc": "http://127.0.0.1:19546",
+  "runtime_bytes": 13341,
+  "runtime_sha256": "2ae9b37f6ba43e3503b4672f91a80cd9a20385dcb6fd120a719bd8a70559f975",
+  "threshold_flag": 0,
+  "watchers": [
+    1,
+    4,
+    7,
+    10,
+    13,
+    16,
+    19,
+    22,
+    25,
+    28
+  ],
+  "threshold_rule": "t = floor(n/2) + 1",
+  "scenario_isolation": "evm_snapshot/revert; receipt gas is collected before branch reversion, so reverted-branch hashes need not remain queryable.",
+  "comparison_baseline": "results/fair_swap/fair_swap_gas.csv",
+  "aggregation": "Median of three complete runs. Lifecycle totals sum receipt gas within each run before taking the median. Watcher opening totals include all t accepted transactions.",
+  "artifacts_sha256": {
+    "results/fair_swap/fair_swap_gas.csv": "d9b28678c73e4189cdeec81c1e987c65e9d1c52913e275816dd0daba892de0df",
+    "results/fair_swap/fair_swap_majority_gas.csv": "86ae12ca245cd036bc277682506c20164bcd4bfe1e5ef81c94ee64fb1dde4096",
+    "results/fair_swap/fair_swap_majority_summary.csv": "6738d3627d76aa94e36456fdd08433b2e789ef3c5b162113069f60f23f07a656",
+    "results/fair_swap/fair_swap_threshold_comparison.csv": "834d3f86f5c0355f8498cfaa035264f6745669231d032489e93315bdb00655bd"
+  },
+  "lifecycle_scope": "Session creation, both commitments, and the selected optimistic or recovery path; deployment, registration and token approval are excluded."
+}

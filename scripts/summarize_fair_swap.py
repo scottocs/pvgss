@@ -9,8 +9,8 @@ from pathlib import Path
 from statistics import median
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--input', type=Path, default=Path('paper/fair_swap_gas.csv'))
-parser.add_argument('--summary', type=Path, default=Path('paper/fair_swap_summary.csv'))
+parser.add_argument('--input', type=Path, default=Path('results/fair_swap/fair_swap_gas.csv'))
+parser.add_argument('--summary', type=Path, default=Path('results/fair_swap/fair_swap_summary.csv'))
 parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'), help='manuscript to update')
 parser.add_argument('--summary-only', action='store_true', help='write CSV medians without updating the manuscript')
 args = parser.parse_args()
@@ -55,6 +55,7 @@ for (scheme, n, t, run), ops in runs.items():
     for op, gas in metrics.items():
         values[scheme,n,t,op].append(gas)
 summary = {key: median(v) for key,v in values.items()}
+args.summary.parent.mkdir(parents=True, exist_ok=True)
 with args.summary.open('w', newline='') as f:
     w = csv.writer(f)
     w.writerow(['scheme','n','t','operation','runs','median_gas','min_gas','max_gas'])
@@ -71,7 +72,7 @@ t = ts.pop()
 def gas(scheme,n,op): return int(summary[scheme,n,t,op])
 def num(x): return f'{x:,}'.replace(',', '{,}')
 def coords(scheme,op): return ' '.join(f'({n},{gas(scheme,n,op)})' for n in ns)
-lines = ['% Measured fair-swap receipt gas from fair_swap_gas.csv.']
+lines = [f'% Measured fair-swap receipt gas from {args.input.as_posix()}.']
 for name,panel in [('swapCommitPlot',0),('swapRecoveryPlot',1)]:
     lines += [rf'\newcommand{{\{name}}}{{%',r'\begin{minipage}[c]{0.32\textwidth}',r'\centering',
               r'\resizebox{\linewidth}{!}{\begin{tikzpicture}',
