@@ -1,0 +1,36 @@
+package main
+
+import (
+	"math/big"
+	"testing"
+
+	bn "pvgss/bn128"
+	"pvgss/crypto/lssspvgss/lsss"
+)
+
+func TestComparisonWeightsSatisfyMSP(t *testing.T) {
+	for n := 2; n <= 12; n++ {
+		threshold := (n + 1) / 2
+		root, _, _ := dexAccessTree(n, threshold)
+		matrix := lsss.Convert(root)
+		weights := recoveryWeights(threshold)
+		for col := range matrix[0] {
+			sum := new(big.Int)
+			for i, w := range weights {
+				row := 0
+				if i > 0 {
+					row = i + 1
+				}
+				sum.Add(sum, new(big.Int).Mul(w, matrix[row][col]))
+			}
+			sum.Mod(sum, bn.Order)
+			want := int64(0)
+			if col == 0 {
+				want = 1
+			}
+			if sum.Cmp(big.NewInt(want)) != 0 {
+				t.Fatalf("n=%d col=%d: reconstruction weights do not recover root", n, col)
+			}
+		}
+	}
+}

@@ -20,7 +20,7 @@ Version: 0.8.25-develop
     ```
 
 ## File description
-* `crypto`  The folder includes detailed implementation of LSSS, Shamir SS, GSS (on Group G) and PVGSS.
+* `crypto`  The folder includes detailed implementation of LSSS, Shamir SS, GSS (on Group G) and PVGSS. `mashhadi/` contains the [36] comparison and `fairswap/` the root-tag extension.
 
 * `bn128`  The folder contains the source codes of curve BN128, which is compatible with EVM.
   
@@ -71,7 +71,7 @@ Version: 0.8.25-develop
     The `-n` flag can be used to override the default watcher counts:
 
     ```bash
-    go run ./cmd/pvgssbench -n 100,200,300 -repeat 5 -out paper/bench_pvgss.csv
+    go run ./cmd/pvgssbench -n 4,8,16 -repeat 5 -out paper/bench_pvgss.csv
     ```
 
     To regenerate only selected paper figures, pass `-figures`, for example:
@@ -79,6 +79,16 @@ Version: 0.8.25-develop
     ```bash
     go run ./cmd/pvgssbench -figures 15 -repeat 3 -out paper/bench_pvgss_fig15.csv
     ```
+
+    Compare PVGSS with Mashhadi [36] (Type 3) in Figures 3–6:
+
+    ```bash
+    go run ./cmd/pvgssbench -compare-ref36 -n 4,8,16,32,64,128,256,512 -repeat 3 -out paper/bench_pvgss_ref36.csv
+    python3 scripts/summarize_ref36.py
+    ```
+
+    All schemes use the same Q² policy with `t=floor((n+1)/2)`.
+    Public-policy preprocessing is excluded; sharing includes proof generation.
 
 6. Generate reproducible local-chain gas CSV 
 
@@ -97,6 +107,16 @@ Version: 0.8.25-develop
     The runner deploys fresh contracts, prepares accounts, uses `evm_increaseTime`
     for timeout transitions, and records only the target DEX operations. Its
     default watcher counts are `1,4,7,10,13,16,19,22,25,28`.
+
+    For the root-tagged fair-swap experiment, use the same local chain:
+
+    ```bash
+    bash compile/compile.sh
+    go run ./cmd/fairswapgas -rpc http://127.0.0.1:8545 -out paper/fair_swap_gas.csv -repeat 3
+    python3 scripts/summarize_fair_swap.py
+    ```
+
+    Fair-swap gas and PVGSS timings are stored in separate CSV files.
 
 7. Run the main.go
     ```bash
