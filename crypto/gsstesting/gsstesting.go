@@ -198,7 +198,6 @@ func verifyRecursiveRS(AA *node.Node, shares []*big.Int, offset int, seed, path 
 func rscodeVerify(shares []*big.Int, k int, seed, path []byte) bool {
 	n := len(shares)
 	if n == k {
-		//fmt.Printf("This is \"AND\" structure, skips the RSCode verification!\n")
 		return true
 	}
 	if n <= k-1 {

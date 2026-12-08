@@ -6,8 +6,8 @@ interface ISwapToken {
     function transfer(address, uint256) external returns (bool);
 }
 
-// Application experiment, kept separate from Dex.sol's share-opening baseline.
-// Policy: 2-of(A,B,t-of(W)). Both GSS representations realize this same space.
+// pvTLC: one sharing by A under 2-of(B,t-of(W)), followed by B's lock.
+// A valid release verifies the witness and exchanges both assets atomically.
 contract FairSwap {
     uint256 constant P = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
     uint256 constant Q = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
@@ -21,72 +21,68 @@ contract FairSwap {
         uint256 shat;
         uint256[] responses;
     }
-    struct Session {
-        address[2] parties;
+    struct Terms {
+        address counterparty;
         address[2] tokens;
         uint256[2] amounts;
-        address[] participants;
+        address[] watchers;
         uint256 t;
         uint256 deadline1;
         uint256 deadline2;
         uint8 mode; // 0: SSS exact, 1: LSSS exact, 2: SSS dual, 3: LSSS dual
-        uint8 state; // 0: pending, 1: active, 2: complained, 3: success, 4: failure
-        uint8 missing;
-        bool[2] committed;
-        bool[2] released;
-        G2Point[2] tags;
-        G1Point[2] witnesses;
-        mapping(uint256 => G1Point[]) ciphertexts;
+    }
+    struct Session {
+        address[2] parties;
+        address[2] tokens;
+        uint256[2] amounts;
+        address[] participants; // B, W1, ..., Wn
+        uint256 t;
+        uint256 deadline1;
+        uint256 deadline2;
+        uint8 mode;
+        uint8 state; // 0: waiting, 1: active, 2: recovery, 3: success, 4: failure, 5: funding
+        bool[2] funded;
+        bytes32 ctx;
+        G2Point tag;
+        G1Point[] ciphertexts;
         mapping(uint256 => bool) watcherOpened;
         mapping(uint256 => G1Point) watcherShares;
     }
     mapping(address => G1Point) public keys;
     mapping(address => bool) public registered;
     mapping(uint256 => Session) internal sessions;
-    uint256 public nextSession;
     event Created(uint256 indexed id);
-    event Released(uint256 indexed id, uint256 indexed owner, address submitter, uint256 X, uint256 Y);
+    event Released(uint256 indexed id, address submitter, uint256 X, uint256 Y);
     event WatcherOpened(uint256 indexed id, uint256 indexed row, uint256 X, uint256 Y);
     event Settled(uint256 indexed id, bool success);
 
     function register(G1Point calldata pk) external {
         require(!registered[msg.sender] && (pk.X != 0 || pk.Y != 0), "invalid registration");
-        _mul(pk, 1); // canonical on-curve G1 validation (cofactor one)
+        _mul(pk, 1);
         registered[msg.sender] = true;
         keys[msg.sender] = pk;
     }
-    function createSession(address counterparty, address[2] calldata tokens, uint256[2] calldata amounts,
-        address[] calldata watchers, uint256 t, uint8 mode) external returns (uint256 id) {
-        require(counterparty != msg.sender && registered[msg.sender] && registered[counterparty], "invalid parties");
-        require(t > 0 && t <= watchers.length && mode < 4, "invalid policy");
-        require(tokens[0] != address(0) && tokens[1] != address(0) && amounts[0] > 0 && amounts[1] > 0, "invalid assets");
-        id = nextSession++;
-        Session storage s = sessions[id];
-        s.parties = [msg.sender, counterparty]; s.tokens = tokens; s.amounts = amounts;
-        s.t = t; s.mode = mode;
-        s.deadline1 = block.timestamp + 3600; s.deadline2 = block.timestamp + 7200;
-        s.participants.push(msg.sender); s.participants.push(counterparty);
-        for (uint256 i; i < watchers.length; ++i) {
-            require(registered[watchers[i]], "unregistered watcher");
-            for (uint256 j; j < s.participants.length; ++j) require(watchers[i] != s.participants[j], "duplicate role");
-            s.participants.push(watchers[i]);
-        }
-        emit Created(id);
+    function sessionId(address initiator, uint256 nonce) public pure returns (uint256) {
+        return uint256(keccak256(abi.encode(initiator, nonce)));
     }
-    function context(uint256 id, uint256 owner) public view returns (bytes32) {
-        Session storage s = sessions[id];
-        require(owner < 2 && s.participants.length > 0, "unknown session");
-        bytes memory data = abi.encode(address(this), block.chainid, id, s.parties[owner], s.parties,
-            s.tokens, s.amounts, s.t, s.deadline1, s.deadline2, s.mode);
-        for (uint256 i; i < s.participants.length; ++i) {
-            G1Point storage k = keys[s.participants[i]];
-            data = abi.encodePacked(data, s.participants[i], k.X, k.Y);
+    function previewContext(address initiator, uint256 nonce, Terms calldata terms) public view returns (bytes32) {
+        bytes memory data = abi.encode("PVGSS-TLC-CTX-v1", address(this), block.chainid,
+            sessionId(initiator, nonce), initiator, terms.counterparty, terms.tokens, terms.amounts,
+            terms.t, terms.deadline1, terms.deadline2, terms.mode);
+        G1Point storage key = keys[terms.counterparty];
+        data = abi.encodePacked(data, terms.counterparty, key.X, key.Y);
+        for (uint256 i; i < terms.watchers.length; ++i) {
+            G1Point storage k = keys[terms.watchers[i]];
+            data = abi.encodePacked(data, terms.watchers[i], k.X, k.Y);
         }
         return sha256(data);
     }
-    function _challenge(uint256 id, uint256 owner, Sharing calldata p) internal view returns (uint256) {
-        Session storage s = sessions[id];
-        bytes memory data = abi.encodePacked("PVGSS-SWAP-v1", context(id, owner));
+    function context(uint256 id) public view returns (bytes32) {
+        require(sessions[id].parties[0] != address(0), "unknown session");
+        return sessions[id].ctx;
+    }
+    function _challenge(Session storage s, Sharing calldata p) internal view returns (uint256) {
+        bytes memory data = abi.encodePacked("PVGSS-TLC-v1", s.ctx);
         for (uint256 i; i < s.participants.length; ++i) {
             G1Point storage k = keys[s.participants[i]];
             data = abi.encodePacked(data, k.X, k.Y);
@@ -96,18 +92,33 @@ contract FairSwap {
         for (uint256 i; i < p.Cp.length; ++i) data = abi.encodePacked(data, p.Cp[i].X, p.Cp[i].Y);
         return uint256(sha256(abi.encodePacked(data, p.tagCommit.X, p.tagCommit.Y))) % Q;
     }
-    function commit(uint256 id, Sharing calldata p) external {
-        Session storage s = sessions[id]; uint256 owner = _party(s, msg.sender);
-        require(s.state == 0 && !s.committed[owner] && block.timestamp < s.deadline1, "commit closed");
+    function commit(uint256 nonce, Terms calldata terms, Sharing calldata p) external returns (uint256 id) {
+        require(terms.counterparty != msg.sender && registered[terms.counterparty], "invalid parties");
+        require(terms.t > 0 && terms.t <= terms.watchers.length && terms.mode < 4, "invalid policy");
+        require(terms.deadline1 > block.timestamp && terms.deadline2 > terms.deadline1, "invalid deadlines");
+        require(terms.tokens[0] != address(0) && terms.tokens[1] != address(0) && terms.amounts[0] > 0 && terms.amounts[1] > 0, "invalid assets");
+        id = sessionId(msg.sender, nonce);
+        Session storage s = sessions[id];
+        require(s.parties[0] == address(0), "session exists");
+        s.parties = [msg.sender, terms.counterparty]; s.tokens = terms.tokens; s.amounts = terms.amounts;
+        s.t = terms.t; s.mode = terms.mode; s.deadline1 = terms.deadline1; s.deadline2 = terms.deadline2;
+        s.participants.push(terms.counterparty);
+        for (uint256 i; i < terms.watchers.length; ++i) {
+            address watcher = terms.watchers[i];
+            require(watcher != msg.sender && registered[watcher], "invalid watcher");
+            for (uint256 j; j < s.participants.length; ++j) require(watcher != s.participants[j], "duplicate role");
+            s.participants.push(watcher);
+        }
+        s.ctx = previewContext(msg.sender, nonce, terms);
         uint256 m = s.participants.length;
         require(p.C.length == m && p.Cp.length == m && p.responses.length == m && p.shat < Q, "invalid dimensions");
-        uint256 c = _challenge(id, owner, p);
+        uint256 c = _challenge(s, p);
         for (uint256 i; i < m; ++i) {
             require(p.responses[i] < Q, "noncanonical response");
             G1Point memory r = _add(_mul(p.C[i], c), _mul(keys[s.participants[i]], p.responses[i]));
             require(r.X == p.Cp[i].X && r.Y == p.Cp[i].Y, "ciphertext proof");
         }
-        bytes memory seedData = abi.encodePacked("PVGSS-SWAP-DUAL-v1", context(id, owner), c, p.shat);
+        bytes memory seedData = abi.encodePacked("PVGSS-TLC-DUAL-v1", s.ctx, c, p.shat);
         for (uint256 i; i < m; ++i) seedData = abi.encodePacked(seedData, p.responses[i]);
         _testShares(p.responses, s.t, p.shat, s.mode >= 2, sha256(seedData));
         G1Point[] memory a = new G1Point[](3); G2Point[] memory b = new G2Point[](3);
@@ -115,34 +126,42 @@ contract FairSwap {
         a[1] = _neg(_mul(G1Point(1,2), c)); b[1] = p.tag;
         a[2] = _neg(_mul(G1Point(1,2), p.shat)); b[2] = _generator2();
         require(_pair(a,b), "root proof");
-        s.tags[owner] = p.tag;
-        for (uint256 i; i < m; ++i) s.ciphertexts[owner].push(p.C[i]);
-        s.committed[owner] = true;
-        if (s.committed[0] && s.committed[1]) s.state = 1;
-        require(ISwapToken(s.tokens[owner]).transferFrom(msg.sender,address(this),s.amounts[owner]), "escrow failed");
+        s.tag = p.tag;
+        for (uint256 i; i < m; ++i) s.ciphertexts.push(p.C[i]);
+        s.funded[0] = true; s.state = 5;
+        require(ISwapToken(s.tokens[0]).transferFrom(msg.sender,address(this),s.amounts[0]), "escrow failed");
+        s.state = 0;
+        emit Created(id);
     }
-    function release(uint256 id, uint256 owner, G1Point calldata witness) external {
+    function lock(uint256 id) external {
+        Session storage s = sessions[id];
+        require(msg.sender == s.parties[1] && s.state == 0 && s.funded[0] && !s.funded[1] && block.timestamp < s.deadline1, "lock closed");
+        s.funded[1] = true; s.state = 5;
+        require(ISwapToken(s.tokens[1]).transferFrom(msg.sender,address(this),s.amounts[1]), "escrow failed");
+        s.state = 1;
+    }
+    function release(uint256 id, G1Point calldata witness) external {
         Session storage s = sessions[id]; _party(s,msg.sender);
-        require((s.state == 1 || s.state == 2) && owner < 2 && !s.released[owner] && block.timestamp < s.deadline2, "release closed");
+        require((s.state == 1 || s.state == 2) && block.timestamp < s.deadline2, "release closed");
         G1Point[] memory a = new G1Point[](2); G2Point[] memory b = new G2Point[](2);
-        a[0]=witness; b[0]=_generator2(); a[1]=G1Point(1,P-2); b[1]=s.tags[owner];
+        a[0]=witness; b[0]=_generator2(); a[1]=G1Point(1,P-2); b[1]=s.tag;
         require(_pair(a,b), "wrong witness");
-        s.witnesses[owner]=witness; s.released[owner]=true;
-        emit Released(id,owner,msg.sender,witness.X,witness.Y);
+        emit Released(id,msg.sender,witness.X,witness.Y);
+        _settle(id,s,true);
     }
     function complain(uint256 id) external {
-        Session storage s=sessions[id]; uint256 owner=_party(s,msg.sender);
-        require(s.state==1 && s.released[owner] && !s.released[1-owner], "invalid complaint");
+        Session storage s=sessions[id];
+        require(msg.sender==s.parties[1] && s.state==1, "invalid complaint");
         require(block.timestamp>=s.deadline1 && block.timestamp<s.deadline2, "complaint closed");
-        s.state=2; s.missing=uint8(1-owner);
+        s.state=2;
     }
     function submitWatcherShare(uint256 id, uint256 row, G1Point calldata k, G1Point calldata a, G1Point calldata b, uint256 z) external {
         Session storage s=sessions[id];
         require(s.state==2 && block.timestamp<s.deadline2, "recovery closed");
-        require(row>=2 && row<s.participants.length && s.participants[row]==msg.sender && !s.watcherOpened[row], "invalid watcher");
+        require(row>=1 && row<s.participants.length && s.participants[row]==msg.sender && !s.watcherOpened[row], "invalid watcher");
         require(z<Q,"noncanonical response");
-        G1Point storage c=s.ciphertexts[s.missing][row]; G1Point storage pk=keys[msg.sender];
-        uint256 challenge=uint256(sha256(abi.encodePacked("PVGSS-SWAP-OPEN-v1",context(id,s.missing),row,
+        G1Point storage c=s.ciphertexts[row]; G1Point storage pk=keys[msg.sender];
+        uint256 challenge=uint256(sha256(abi.encodePacked("PVGSS-TLC-OPEN-v1",s.ctx,row,
             uint256(1),uint256(2),k.X,k.Y,pk.X,pk.Y,c.X,c.Y,a.X,a.Y,b.X,b.Y)))%Q;
         G1Point memory left=_mul(G1Point(1,2),z); G1Point memory right=_add(a,_mul(pk,challenge));
         require(left.X==right.X && left.Y==right.Y,"opening key proof");
@@ -154,40 +173,38 @@ contract FairSwap {
     function watcherShare(uint256 id,uint256 row) external view returns (bool,G1Point memory) {
         return (sessions[id].watcherOpened[row],sessions[id].watcherShares[row]);
     }
-    function status(uint256 id) external view returns (uint8,bool[2] memory) {return (sessions[id].state,sessions[id].released);}
-    function determine(uint256 id) external {
+    function status(uint256 id) external view returns (uint8,bool[2] memory) {return (sessions[id].state,sessions[id].funded);}
+    function refund(uint256 id) external {
         Session storage s=sessions[id]; _party(s,msg.sender);
-        require(s.state<3,"terminal session");
-        bool success=s.released[0] && s.released[1];
-        require(success || block.timestamp>=s.deadline2,"witness missing");
+        require(s.state<3 && block.timestamp>=s.deadline2,"refund closed");
+        _settle(id,s,false);
+    }
+    function cancel(uint256 id) external {
+        Session storage s=sessions[id];
+        require(msg.sender==s.parties[0] && s.state==0 && s.funded[0] && !s.funded[1],"cannot cancel");
+        _settle(id,s,false);
+    }
+    function _settle(uint256 id,Session storage s,bool success) internal {
         s.state=success?3:4;
-        for (uint256 i; i<2; ++i) if(s.committed[i]) {
+        for (uint256 i; i<2; ++i) if(s.funded[i]) {
             require(ISwapToken(s.tokens[i]).transfer(s.parties[success?1-i:i],s.amounts[i]),"settlement failed");
         }
         emit Settled(id,success);
-    }
-    function cancel(uint256 id) external {
-        Session storage s=sessions[id]; uint256 owner=_party(s,msg.sender);
-        require(s.state==0 && s.committed[owner] && !s.committed[1-owner],"cannot cancel");
-        s.state=4;
-        require(ISwapToken(s.tokens[owner]).transfer(msg.sender,s.amounts[owner]),"refund failed");
-        emit Settled(id,false);
     }
     function _party(Session storage s,address who) internal view returns(uint256) {
         require(who==s.parties[0] || who==s.parties[1],"not a party"); return who==s.parties[0]?0:1;
     }
     function _testShares(uint256[] calldata h,uint256 t,uint256 root,bool dual,bytes32 seed) internal view {
-        require(root==addmod(mulmod(2,h[0],Q),Q-h[1],Q),"root response");
-        uint256 n=h.length-2;
-        uint256[] memory w=new uint256[](n); for(uint256 i;i<n;++i) w[i]=h[i+2];
-        require(_interpolate(w,t,0)==addmod(mulmod(2,h[1],Q),Q-h[0],Q),"watcher root");
+        uint256 n=h.length-1;
+        uint256[] memory w=new uint256[](n); for(uint256 i;i<n;++i) w[i]=h[i+1];
+        require(root==addmod(mulmod(2,h[0],Q),Q-_interpolate(w,t,0),Q),"root response");
         if(!dual) {
             for(uint256 i=t;i<n;++i) require(w[i]==_interpolate(w,t,i+1),"inconsistent sharing");
         } else if(n>t) {
             uint256[] memory factorial=new uint256[](n); factorial[0]=1;
             for(uint256 i=1;i<n;++i) factorial[i]=mulmod(factorial[i-1],i,Q);
             uint256[] memory f=new uint256[](n-t);
-            for(uint256 j;j<f.length;++j) f[j]=uint256(sha256(abi.encodePacked("PVGSS-DUAL-NODE-v1",seed,uint32(2),uint32(j))))%Q;
+            for(uint256 j;j<f.length;++j) f[j]=uint256(sha256(abi.encodePacked("PVGSS-DUAL-NODE-v1",seed,uint32(1),uint32(j))))%Q;
             uint256 sum;
             for(uint256 i;i<n;++i) {
                 uint256 value;

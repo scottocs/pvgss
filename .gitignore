@@ -1,14 +1,34 @@
 .idea/
-.env.testnet
+.env
+.env.*
+!.env.testnet.example
+**/.env
+**/.DS_Store
+**/__pycache__/
+**/*.pyc
 compile/node_modules
 **/*.bin
 **/*.abi
 
-compile/contract/Dex/Dex.go
 compile/contract/PVETH/PVETH.go
 compile/contract/PVUSDT/PVUSDT.go
 log.txt
 /paper/
+# LaTeX sources and build files remain local.
+*.tex
+*.bib
+*.cls
+*.sty
+*.bst
+*.pdf
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
 /output/pdf/
+/output/artifact/
+/deployments/
 compile/contract/FairSwap/FairSwap.go
 **/*.bin-runtime

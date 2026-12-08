@@ -10,7 +10,6 @@ import (
 
 	bn128 "pvgss/bn128"
 	"pvgss/crypto/node"
-	// "pvgss/crypto/gss"
 )
 
 func TestGSS(t *testing.T) {

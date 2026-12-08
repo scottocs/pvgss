@@ -53,9 +53,9 @@ func makeMashhadiBenches(n int) []benchCase {
 	if !mashhadi.EqualSecret(got, mashhadi.Secret(p, secret)) {
 		panic("Mashhadi reconstruction failed")
 	}
-	const name = "Mashhadi [36] (Type 3)"
+	const name = "Mashhadi (Type 3)"
 	return []benchCase{
-		{"12", name, "Distribute", n, func(b *testing.B) {
+		{"3", name, "Distribute", n, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				value, err := mashhadi.Distribute(p, secret)
@@ -63,7 +63,7 @@ func makeMashhadiBenches(n int) []benchCase {
 				sinkProof = value
 			}
 		}},
-		{"13", name, "VerifyDistribution", n, func(b *testing.B) {
+		{"4", name, "VerifyDistribution", n, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				if !mashhadi.VerifyDistribution(p, d) {
@@ -72,7 +72,7 @@ func makeMashhadiBenches(n int) []benchCase {
 				sinkBool = true
 			}
 		}},
-		{"14", name, "m*VerifyOpening", n, func(b *testing.B) {
+		{"5", name, "m*VerifyOpening", n, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				for j := range opened {
@@ -83,7 +83,7 @@ func makeMashhadiBenches(n int) []benchCase {
 				}
 			}
 		}},
-		{"15", name, "Reconstruct", n, func(b *testing.B) {
+		{"6", name, "Reconstruct", n, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				s, err := mashhadi.ReconstructWithWeights(p, q, weights)

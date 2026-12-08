@@ -1,0 +1,54 @@
+{
+  "package_commit": "7bef190d7c0b9f619438ed08b17bd5e5f51e72ff",
+  "kurtosis_version": "1.23.0",
+  "l1_client": "Geth/v1.16.9-stable-95665d57/linux-arm64/go1.24.13",
+  "l1_chain_config": {
+    "chainId": 3151908,
+    "homesteadBlock": 0,
+    "eip150Block": 0,
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0,
+    "mergeNetsplitBlock": 0,
+    "shanghaiTime": 0,
+    "cancunTime": 0,
+    "terminalTotalDifficulty": 0,
+    "depositContractAddress": "0x0000000000000000000000000000000000000000",
+    "blobSchedule": {
+      "cancun": {
+        "target": 3,
+        "max": 6,
+        "baseFeeUpdateFraction": 3338477
+      }
+    }
+  },
+  "l2_client": "Geth/v1.101511.1-stable-c6e05723/linux-arm64/go1.24.5",
+  "l2_chain_id": "0x20d5e4",
+  "image_digests": [
+    [
+      "ethereum/client-go@sha256:2dd7ef210a1a3fb87887676f7ead1b98161af83810928cdf6fc5b84bcdcc8ef4"
+    ],
+    [
+      "sigp/lighthouse@sha256:2cae720e9a352d74e32e3313210335660134e0179f2a49e81c8958747809e1f0"
+    ],
+    [
+      "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-geth@sha256:73be648a9b6091c4d691a2277ef6fc4da5ffba3ee68e59085604c53042dde291"
+    ],
+    [
+      "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-node@sha256:e7e1f35128f39e8bfd4768f95c13036c22dc135fd7c11e3fbb51c087090c1756"
+    ],
+    [
+      "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-batcher@sha256:3a3f1f44417199bb2648d0c293d0e3f52a2a191d31ed88c092b0ee6a71b5c9a1"
+    ]
+  ],
+  "da_mode": "blobs",
+  "l1_rpc": "http://127.0.0.1:55113",
+  "l2_rpc": "http://127.0.0.1:55371",
+  "rollup_rpc": "http://127.0.0.1:55379",
+  "description": "Private Cancun L1 and Isthmus L2. See network_params.yaml and network_setup.json for exact fee and bootstrap configuration."
+}

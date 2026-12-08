@@ -20,11 +20,11 @@ import (
 )
 
 var (
-	compareRef36 bool
-	sinkBool     bool
-	sinkG1       *bn128.G1
-	sinkG1s      []*bn128.G1
-	sinkProof    any
+	compareMashhadi bool
+	sinkBool        bool
+	sinkG1          *bn128.G1
+	sinkG1s         []*bn128.G1
+	sinkProof       any
 )
 
 type benchCase struct {
@@ -37,11 +37,11 @@ type benchCase struct {
 
 func main() {
 	testing.Init()
-	flag.BoolVar(&compareRef36, "compare-ref36", false, "include the Type-3 port of Mashhadi [36] under a common Q2 policy")
-	outPath := flag.String("out", "results/pvgss/bench_pvgss.csv", "CSV output path")
+	flag.BoolVar(&compareMashhadi, "compare-mashhadi", false, "include the Type-3 port of Mashhadi under a common Q2 policy")
+	outPath := flag.String("out", "results/pvgss/bench_pvgss_comparison.csv", "CSV output path")
 	nValues := flag.String("n", "4,8,16,32,64,128,256,512", "comma-separated watcher counts")
 	repeats := flag.Int("repeat", 3, "benchmark repeats per data point")
-	figures := flag.String("figures", "12,13,14,15", "comma-separated figure ids to run")
+	figures := flag.String("figures", "3,4,5,6", "comma-separated figure ids to run")
 	flag.Parse()
 
 	ns, err := parseInts(*nValues)
@@ -50,6 +50,11 @@ func main() {
 		panic("repeat must be positive")
 	}
 	figureSet := parseSet(*figures)
+	for _, n := range ns {
+		if n < 1 {
+			panic("n must be positive")
+		}
+	}
 
 	must(os.MkdirAll(filepath.Dir(*outPath), 0o755))
 	f, err := os.Create(*outPath)
@@ -58,15 +63,12 @@ func main() {
 
 	w := csv.NewWriter(f)
 	defer w.Flush()
-	must(w.Write([]string{"figure", "scheme", "n", "operation", "run", "iterations", "ns_per_op", "ms_per_op", "allocs_per_op"}))
+	must(w.Write([]string{"figure", "scheme", "n", "operation", "run", "iterations", "ns_per_op", "ms_per_op", "allocs_per_op", "t"}))
 
 	for _, n := range ns {
-		if n < 1 {
-			panic("n must be positive")
-		}
 		fmt.Printf("Preparing n=%d, t=%d\n", n, benchmarkThreshold(n))
 		cases := makeBenchCases(n)
-		if compareRef36 {
+		if compareMashhadi {
 			cases = append(cases, makeMashhadiBenches(n)...)
 		}
 		for _, bc := range cases {
@@ -74,8 +76,8 @@ func main() {
 				continue
 			}
 			// Populate only reusable public-policy caches before timing. No
-			// transcript-dependent commitment products are cached by [36].
-			if compareRef36 {
+			// transcript-dependent commitment products are cached by Mashhadi.
+			if compareMashhadi {
 				bc.fn(&testing.B{N: 1})
 			}
 			for run := 1; run <= *repeats; run++ {
@@ -90,17 +92,18 @@ func main() {
 					strconv.FormatInt(res.NsPerOp(), 10),
 					strconv.FormatFloat(float64(res.NsPerOp())/1e6, 'f', 6, 64),
 					strconv.FormatInt(res.AllocsPerOp(), 10),
+					strconv.Itoa(benchmarkThreshold(bc.n)),
 				}))
 				w.Flush()
 				must(w.Error())
-				fmt.Printf("n=%d %s %s run=%d: %.3f ms\n", n, bc.scheme, bc.operation, run, float64(res.NsPerOp())/1e6)
+				fmt.Printf("n=%d t=%d %s %s run=%d: %.3f ms\n", n, benchmarkThreshold(n), bc.scheme, bc.operation, run, float64(res.NsPerOp())/1e6)
 			}
 		}
 	}
 }
 
 func benchmarkThreshold(n int) int {
-	if compareRef36 {
+	if compareMashhadi {
 		return (n + 1) / 2
 	}
 	return n/2 + 1
@@ -137,7 +140,7 @@ func makeLSSSShareBench(n int) benchCase {
 	root, _, _ := dexAccessTree(n, benchmarkThreshold(n))
 	_, pk := lsssKeys(n + 2)
 	secret := randomScalar()
-	return benchCase{"12", "LSSS-based", "PVGSSShare", n, func(b *testing.B) {
+	return benchCase{"3", "LSSS-based", "PVGSSShare", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			c, proof, err := lssspvgss.PVGSSShare(secret, root, pk)
@@ -154,7 +157,7 @@ func makeSSSShareBench(n int) benchCase {
 	root, _, _ := dexAccessTree(n, benchmarkThreshold(n))
 	_, pk := sssKeys(n + 2)
 	secret := randomScalar()
-	return benchCase{"12", "Shamir SS-based", "PVGSSShare", n, func(b *testing.B) {
+	return benchCase{"3", "Shamir SS-based", "PVGSSShare", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			c, proof, err := ssspvgss.PVGSSShare(secret, root, pk)
@@ -172,7 +175,7 @@ func makeLSSSVerifyExactBench(n int) benchCase {
 	_, pk := lsssKeys(n + 2)
 	c, proof, err := lssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	return benchCase{"13", "LSSS-based with Exact interpolation test", "PVGSSVerify", n, func(b *testing.B) {
+	return benchCase{"4", "LSSS-based with Exact interpolation test", "PVGSSVerify", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			ok, err := lssspvgss.PVGSSVerifyExact(c, proof, root, pk)
@@ -189,7 +192,7 @@ func makeSSSVerifyExactBench(n int) benchCase {
 	_, pk := sssKeys(n + 2)
 	c, proof, err := ssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	return benchCase{"13", "Shamir SS-based with Exact interpolation test", "PVGSSVerify", n, func(b *testing.B) {
+	return benchCase{"4", "Shamir SS-based with Exact interpolation test", "PVGSSVerify", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			ok, err := ssspvgss.PVGSSVerifyExact(c, proof, root, pk)
@@ -206,7 +209,7 @@ func makeLSSSVerifyDualBench(n int) benchCase {
 	_, pk := lsssKeys(n + 2)
 	c, proof, err := lssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	return benchCase{"13", "LSSS-based with Dual code test", "PVGSSVerify", n, func(b *testing.B) {
+	return benchCase{"4", "LSSS-based with Dual code test", "PVGSSVerify", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			ok, err := lssspvgss.PVGSSVerifyDual(c, proof, root, pk)
@@ -223,7 +226,7 @@ func makeSSSVerifyDualBench(n int) benchCase {
 	_, pk := sssKeys(n + 2)
 	c, proof, err := ssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	return benchCase{"13", "Shamir SS-based with Dual code test", "PVGSSVerify", n, func(b *testing.B) {
+	return benchCase{"4", "Shamir SS-based with Dual code test", "PVGSSVerify", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			ok, err := ssspvgss.PVGSSVerifyDual(c, proof, root, pk)
@@ -246,7 +249,7 @@ func makeLSSSKeyVrfBench(n int) benchCase {
 		decShares[i], proofs[i], err = lssspvgss.PVGSSPreRecon(c[i], sk[i])
 		must(err)
 	}
-	return benchCase{"14", "LSSS-based", "m*PVGSSKeyVrf", n, func(b *testing.B) {
+	return benchCase{"5", "LSSS-based", "m*PVGSSKeyVrf", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			for j := range c {
@@ -271,7 +274,7 @@ func makeSSSKeyVrfBench(n int) benchCase {
 		decShares[i], proofs[i], err = ssspvgss.PVGSSPreRecon(c[i], sk[i])
 		must(err)
 	}
-	return benchCase{"14", "Shamir SS-based", "m*PVGSSKeyVrf", n, func(b *testing.B) {
+	return benchCase{"5", "Shamir SS-based", "m*PVGSSKeyVrf", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			for j := range c {
@@ -302,13 +305,13 @@ func makeLSSSReconBench(n int) benchCase {
 		indices[i] = i + 1
 	}
 	var weights []*big.Int
-	if compareRef36 {
+	if compareMashhadi {
 		weights = recoveryWeights(t)
 	} else {
 		weights, err = lssspvgss.PrepareReconWeights(root, indices)
 		must(err)
 	}
-	return benchCase{"15", "LSSS-based", "PVGSSRecon", n, func(b *testing.B) {
+	return benchCase{"6", "LSSS-based", "PVGSSRecon", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			s, err := lssspvgss.PVGSSReconWithWeights(q, indices, weights)
@@ -334,7 +337,7 @@ func makeSSSReconBench(n int) benchCase {
 		must(err)
 	}
 	weights := recoveryWeights(t)
-	return benchCase{"15", "Shamir SS-based", "PVGSSRecon", n, func(b *testing.B) {
+	return benchCase{"6", "Shamir SS-based", "PVGSSRecon", n, func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
 			s, err := ssspvgss.PVGSSReconWithWeights(q, weights)

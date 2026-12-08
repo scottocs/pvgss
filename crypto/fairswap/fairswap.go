@@ -1,4 +1,4 @@
-// Package fairswap implements the application-specific root-tag extension.
+// Package fairswap implements the pvTLC root-tag extension.
 package fairswap
 
 import (
@@ -65,7 +65,7 @@ func response(mask, c, s *big.Int) *big.Int {
 // the contract, chain, session, roles, tokens, policy, keys, mode and deadlines.
 func Challenge(ctx [32]byte, keys []*bn.G1, p *Sharing) *big.Int {
 	h := sha256.New()
-	h.Write([]byte("PVGSS-SWAP-v1"))
+	h.Write([]byte("PVGSS-TLC-v1"))
 	h.Write(ctx[:])
 	for _, group := range [][]*bn.G1{keys, p.C} {
 		for _, v := range group {
@@ -116,7 +116,7 @@ func Verify(root *node.Node, keys []*bn.G1, p *Sharing, ctx [32]byte, dual bool)
 
 func DualSeed(ctx [32]byte, keys []*bn.G1, p *Sharing) [32]byte {
 	c := Challenge(ctx, keys, p)
-	data := append([]byte("PVGSS-SWAP-DUAL-v1"), ctx[:]...)
+	data := append([]byte("PVGSS-TLC-DUAL-v1"), ctx[:]...)
 	data = append(data, c.FillBytes(make([]byte, 32))...)
 	data = append(data, p.Shat.FillBytes(make([]byte, 32))...)
 	for _, v := range p.Responses {
@@ -134,7 +134,7 @@ func VerifyRelease(s *bn.G1, tag *bn.G2) bool {
 
 func OpeningChallenge(ctx [32]byte, index int, c, pk, k, a, b *bn.G1) *big.Int {
 	h := sha256.New()
-	h.Write([]byte("PVGSS-SWAP-OPEN-v1"))
+	h.Write([]byte("PVGSS-TLC-OPEN-v1"))
 	h.Write(ctx[:])
 	h.Write(big.NewInt(int64(index)).FillBytes(make([]byte, 32)))
 	for _, p := range []*bn.G1{new(bn.G1).ScalarBaseMult(big.NewInt(1)), k, pk, c, a, b} {
@@ -143,7 +143,7 @@ func OpeningChallenge(ctx [32]byte, index int, c, pk, k, a, b *bn.G1) *big.Int {
 	return new(big.Int).Mod(new(big.Int).SetBytes(h.Sum(nil)), bn.Order)
 }
 
-// Open binds the original DLEQ relation to the missing owner's context and row.
+// Open binds the DLEQ relation to the pvTLC session context and leaf row.
 func Open(c *bn.G1, sk *big.Int, ctx [32]byte, index int) (*bn.G1, *dleq.DLEQProof, error) {
 	inv := new(big.Int).ModInverse(sk, bn.Order)
 	if inv == nil {

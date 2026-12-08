@@ -320,7 +320,6 @@ func Convert(F_A *node.Node) [][]*big.Int {
 		}
 
 		if z != 0 {
-			// F_z := L[z-1]
 			m2, d2 := n, t
 			L2 := remainingStructure
 			L1 := make([]*node.Node, len(L))

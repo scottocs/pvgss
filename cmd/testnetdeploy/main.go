@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	Dex "pvgss/compile/contract/Dex"
+	FairSwap "pvgss/compile/contract/FairSwap"
 	PVETH "pvgss/compile/contract/PVETH"
 	PVUSDT "pvgss/compile/contract/PVUSDT"
 
@@ -95,7 +95,7 @@ func main() {
 		name string
 		data []byte
 	}{
-		{"Dex", common.FromHex(Dex.DexBin)},
+		{"FairSwap", common.FromHex(FairSwap.FairSwapBin)},
 		{"PVETH", common.FromHex(PVETH.PVETHBin)},
 		{"PVUSDT", common.FromHex(PVUSDT.PVUSDTBin)},
 	}
@@ -120,7 +120,7 @@ func main() {
 		fatal(fmt.Errorf("insufficient Sepolia ETH: have %s ETH, estimated maximum deployment cost is %s ETH", weiToETH(balance), weiToETH(worstCaseCost)))
 	}
 	if !*broadcast {
-		fmt.Println("preflight passed; rerun with -broadcast to deploy Dex, PVETH, and PVUSDT")
+		fmt.Println("preflight passed; rerun with -broadcast to deploy FairSwap, PVETH, and PVUSDT")
 		return
 	}
 
@@ -141,11 +141,11 @@ func main() {
 		return opts
 	}
 
-	dexAddress, dexTx, _, err := Dex.DeployDex(auth(), client)
+	swapAddress, swapTx, _, err := FairSwap.DeployFairSwap(auth(), client)
 	if err != nil {
-		fatal(fmt.Errorf("broadcast Dex deployment: %w", err))
+		fatal(fmt.Errorf("broadcast FairSwap deployment: %w", err))
 	}
-	record.Contracts["Dex"] = waitAndVerify(ctx, client, "Dex", dexAddress, dexTx)
+	record.Contracts["FairSwap"] = waitAndVerify(ctx, client, "FairSwap", swapAddress, swapTx)
 
 	pvethAddress, pvethTx, _, err := PVETH.DeployPVETH(auth(), client)
 	if err != nil {

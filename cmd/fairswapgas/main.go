@@ -1,4 +1,4 @@
-// fairswapgas measures root-tagged fair-swap receipt gas on a local chain.
+// fairswapgas measures pvTLC receipt gas on a local chain.
 package main
 
 import (
@@ -52,6 +52,8 @@ type runner struct {
 	tokenA    *ethToken.PVETH
 	tokenB    *usdToken.PVUSDT
 	tokens    [2]common.Address
+	nonce     uint64
+	op        *opMeasurements
 }
 
 type row struct {
@@ -66,7 +68,26 @@ func main() {
 	repetitions := flag.Int("repeat", 3, "independent sessions per point")
 	threshold := flag.Int("t", 1, "recovery threshold (0: majority)")
 	checks := flag.Bool("checks", true, "check negative cases and token settlement")
+	opstack := flag.Bool("opstack", false, "run independent sessions on a local OP Stack devnet")
+	geth := flag.Bool("geth", false, "run independent sessions on a local Geth L1 dev chain")
+	opChain := flag.Int64("op-chain-id", 2151908, "expected local OP Stack chain ID")
+	opModes := flag.String("op-modes", "0,2", "OP Stack modes: 0=Shamir Exact, 1=LSSS Exact, 2=Shamir Dual, 3=LSSS Dual")
+	opDeadline := flag.Uint64("op-deadline", 20, "seconds before the OP Stack complaint deadline")
 	flag.Parse()
+	if *geth {
+		if *opstack {
+			panic("select either Geth L1 or OP Stack L2")
+		}
+		runOPStack(opOptions{endpoint: *endpoint, output: *output, counts: *counts, modes: "0,1,2,3", chainID: 1337, threshold: *threshold, repetitions: *repetitions, deadline: 4, checks: *checks, geth: true})
+		return
+	}
+	if *opstack {
+		if *output == "results/fair_swap/fair_swap_gas.csv" {
+			*output = "results/fair_swap_l2/opstack_gas.csv"
+		}
+		runOPStack(opOptions{endpoint: *endpoint, output: *output, counts: *counts, modes: *opModes, chainID: *opChain, threshold: *threshold, repetitions: *repetitions, deadline: *opDeadline, checks: *checks})
+		return
+	}
 	var ns []int
 	maxN := 0
 	for _, v := range strings.Split(*counts, ",") {
@@ -118,7 +139,7 @@ func main() {
 	runtimeCode, err := r.eth.CodeAt(r.ctx, r.address, nil)
 	must(err)
 	digest := sha256.Sum256(runtimeCode)
-	metadata := map[string]any{"protocol": "root-tagged fair swap", "created_utc": time.Now().UTC().Format(time.RFC3339), "rpc": *endpoint, "chain_id": r.chain.String(), "client": client, "go": runtime.Version(), "watchers": ns, "threshold_flag": *threshold, "repeats": *repetitions, "checks": *checks, "contract": r.address.Hex(), "runtime_bytes": len(runtimeCode), "runtime_sha256": fmt.Sprintf("%x", digest), "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris", "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded."}
+	metadata := map[string]any{"protocol": "pvTLC", "policy": "2-of(B,t-of(W1,...,Wn))", "leaf_order": "B,W1,...,Wn", "context_cached": true, "sharings_per_session": 1, "optimistic_transactions": 3, "leaves": "n+1", "created_utc": time.Now().UTC().Format(time.RFC3339), "rpc": *endpoint, "chain_id": r.chain.String(), "client": client, "go": runtime.Version(), "watchers": ns, "threshold_flag": *threshold, "repeats": *repetitions, "checks": *checks, "contract": r.address.Hex(), "runtime_bytes": len(runtimeCode), "runtime_sha256": fmt.Sprintf("%x", digest), "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris", "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded."}
 	data, err := json.MarshalIndent(metadata, "", "  ")
 	must(err)
 	must(os.WriteFile(strings.TrimSuffix(*output, ".csv")+".json", append(data, '\n'), 0644))
@@ -151,7 +172,13 @@ func newRunner(endpoint string, count int) *runner {
 		r.sk = append(r.sk, sk)
 		r.pk = append(r.pk, pk)
 	}
+	r.deployApplication()
+	return r
+}
+
+func (r *runner) deployApplication() {
 	var tx *types.Transaction
+	var err error
 	r.address, tx, r.contract, err = swap.DeployFairSwap(r.auth(0), r.eth)
 	must(err)
 	r.wait(tx)
@@ -161,18 +188,31 @@ func newRunner(endpoint string, count int) *runner {
 	r.tokens[1], tx, r.tokenB, err = usdToken.DeployPVUSDT(r.auth(1), r.eth)
 	must(err)
 	r.wait(tx)
+	var registrations []*types.Transaction
 	for i := range r.signing {
-		r.tx(r.contract.Register(r.auth(i), point(r.pk[i])))
+		if r.op == nil {
+			r.tx(r.contract.Register(r.auth(i), point(r.pk[i])))
+		} else {
+			tx, err := r.contract.Register(r.auth(i), point(r.pk[i]))
+			must(err)
+			registrations = append(registrations, tx)
+		}
+	}
+	for _, tx := range registrations {
+		r.wait(tx)
 	}
 	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
 	r.tx(r.tokenA.Approve(r.auth(0), r.address, max))
 	r.tx(r.tokenB.Approve(r.auth(1), r.address, max))
-	return r
 }
 func (r *runner) auth(i int) *bind.TransactOpts {
 	a, err := bind.NewKeyedTransactorWithChainID(r.signing[i], r.chain)
 	must(err)
 	a.Context = r.ctx
+	if r.op != nil {
+		r.opAuth(a, r.addresses[i])
+		return a
+	}
 	a.GasLimit = 30_000_000
 	a.GasPrice = big.NewInt(2_000_000_000)
 	return a
@@ -185,11 +225,27 @@ func reject(tx *types.Transaction, err error) {
 }
 func (r *runner) tx(tx *types.Transaction, err error) *types.Receipt { must(err); return r.wait(tx) }
 func (r *runner) wait(tx *types.Transaction) *types.Receipt {
-	receipt, err := bind.WaitMined(r.ctx, r.eth, tx)
+	var receipt *types.Receipt
+	var err error
+	if r.op != nil && r.op.geth {
+		// Dev-mode Geth seals on demand; avoid a one-second polling floor.
+		for {
+			receipt, err = r.eth.TransactionReceipt(r.ctx, tx.Hash())
+			if err != ethereum.NotFound {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	} else {
+		receipt, err = bind.WaitMined(r.ctx, r.eth, tx)
+	}
 	must(err)
 	if receipt.Status != 1 {
 		_, e := r.eth.CallContract(r.ctx, callFor(tx), receipt.BlockNumber)
 		panic(fmt.Sprintf("transaction reverted %s: %v", tx.Hash(), e))
+	}
+	if r.op != nil {
+		r.measureOP(tx, receipt)
 	}
 	return receipt
 }
@@ -233,123 +289,189 @@ func (r *runner) checkSettlement(before [2][2]*big.Int, amounts [2]*big.Int, suc
 		}
 	}
 }
-func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
-	id, err := r.contract.NextSession(nil)
-	must(err)
-	amounts := [2]*big.Int{big.NewInt(10_000_000_000_000_000), new(big.Int).Mul(big.NewInt(30), big.NewInt(1_000_000_000_000_000_000))}
-	rows := []row{{"commitment", "create_session", r.tx(r.contract.CreateSession(r.auth(0), r.addresses[1], r.tokens, amounts, r.addresses[2:n+2], big.NewInt(int64(t)), mode))}}
-	root := policy(n, t)
-	pk := r.pk[:n+2]
-	var ctx [2][32]byte
-	var proofs [2]*fairswap.Sharing
-	var witness [2]*bn.G1
-	for owner := 0; owner < 2; owner++ {
-		ctx[owner], err = r.contract.Context(nil, id, big.NewInt(int64(owner)))
-		must(err)
-		secret, err := rand.Int(rand.Reader, bn.Order)
-		must(err)
-		witness[owner] = new(bn.G1).ScalarBaseMult(secret)
-		proofs[owner], err = fairswap.Share(secret, root, pk, ctx[owner], mode%2 == 1)
-		must(err)
-		if !fairswap.Verify(root, pk, proofs[owner], ctx[owner], mode >= 2) {
-			panic("off-chain tagged proof failed")
-		}
-		encoded := sharing(proofs[owner])
-		if checks {
-			bad := encoded
-			bad.Tag = group2(new(bn.G2).ScalarBaseMult(big.NewInt(123)))
-			reject(r.contract.Commit(r.rejectingAuth(owner), id, bad))
-			// An otherwise valid proof bound to the other owner must be rejected.
-			wrong, err := fairswap.Share(secret, root, pk, ctx[1-owner], mode%2 == 1)
-			if owner == 0 {
-				other, err2 := r.contract.Context(nil, id, big.NewInt(1))
-				must(err2)
-				wrong, err = fairswap.Share(secret, root, pk, other, mode%2 == 1)
-			}
-			must(err)
-			reject(r.contract.Commit(r.rejectingAuth(owner), id, sharing(wrong)))
-		}
-		rows = append(rows, row{"commitment", fmt.Sprintf("commit_%d", owner), r.tx(r.contract.Commit(r.auth(owner), id, encoded))})
-	}
-	before := r.balances()
-	var snapshot string
-	must(r.rpc.CallContext(r.ctx, &snapshot, "evm_snapshot"))
-	if checks {
-		reject(r.contract.Release(r.rejectingAuth(0), id, big.NewInt(0), point(new(bn.G1).ScalarBaseMult(big.NewInt(123)))))
-	}
-	for owner := 0; owner < 2; owner++ {
-		rows = append(rows, row{"optimistic", fmt.Sprintf("release_%d", owner), r.tx(r.contract.Release(r.auth(owner), id, big.NewInt(int64(owner)), point(witness[owner])))})
-	}
-	rows = append(rows, row{"optimistic", "determine", r.tx(r.contract.Determine(r.auth(0), id))})
-	r.checkSettlement(before, amounts, true)
-	if checks {
-		reject(r.contract.Release(r.rejectingAuth(0), id, big.NewInt(0), point(witness[0])))
-		reject(r.contract.Determine(r.rejectingAuth(0), id))
-	}
-	var restored bool
-	must(r.rpc.CallContext(r.ctx, &restored, "evm_revert", snapshot))
-	if !restored {
+func (r *runner) snapshot() string {
+	var id string
+	must(r.rpc.CallContext(r.ctx, &id, "evm_snapshot"))
+	return id
+}
+func (r *runner) restore(id string) {
+	var ok bool
+	must(r.rpc.CallContext(r.ctx, &ok, "evm_revert", id))
+	if !ok {
 		panic("snapshot restore failed")
 	}
-	rows = append(rows, row{"recovery", "release_0", r.tx(r.contract.Release(r.auth(0), id, big.NewInt(0), point(witness[0])))})
+}
+func (r *runner) advanceTo(timestamp uint64) {
+	header, err := r.eth.HeaderByNumber(r.ctx, nil)
+	must(err)
+	if header.Time < timestamp {
+		r.advance(int(timestamp - header.Time))
+	}
+}
+func (r *runner) checkState(id *big.Int, want uint8) {
+	state, _, err := r.contract.Status(nil, id)
+	must(err)
+	if state != want {
+		panic(fmt.Sprintf("state %d, want %d", state, want))
+	}
+}
+func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
+	r.nonce++
+	nonce := new(big.Int).SetUint64(r.nonce)
+	id, err := r.contract.SessionId(nil, r.addresses[0], nonce)
+	must(err)
+	header, err := r.eth.HeaderByNumber(r.ctx, nil)
+	must(err)
+	amounts := [2]*big.Int{big.NewInt(10_000_000_000_000_000), new(big.Int).Mul(big.NewInt(30), big.NewInt(1_000_000_000_000_000_000))}
+	terms := swap.FairSwapTerms{Counterparty: r.addresses[1], Tokens: r.tokens, Amounts: amounts,
+		Watchers: r.addresses[2 : n+2], T: big.NewInt(int64(t)), Mode: mode,
+		Deadline1: new(big.Int).SetUint64(header.Time + 3600), Deadline2: new(big.Int).SetUint64(header.Time + 7200)}
+	ctx, err := r.contract.PreviewContext(nil, r.addresses[0], nonce, terms)
+	must(err)
+	root := policy(n, t)
+	pk := append([]*bn.G1{r.pk[1]}, r.pk[2:n+2]...)
+	secret, err := rand.Int(rand.Reader, bn.Order)
+	must(err)
+	witness := new(bn.G1).ScalarBaseMult(secret)
+	proof, err := fairswap.Share(secret, root, pk, ctx, mode%2 == 1)
+	must(err)
+	if !fairswap.Verify(root, pk, proof, ctx, mode >= 2) {
+		panic("off-chain tagged proof failed")
+	}
+	encoded := sharing(proof)
+	if checks {
+		bad := encoded
+		bad.Tag = group2(new(bn.G2).ScalarBaseMult(big.NewInt(123)))
+		reject(r.contract.Commit(r.rejectingAuth(0), nonce, terms, bad))
+		// The complete proof must be bound to the initiator and session nonce.
+		reject(r.contract.Commit(r.rejectingAuth(1), nonce, terms, encoded))
+		reject(r.contract.Commit(r.rejectingAuth(0), new(big.Int).Add(nonce, big.NewInt(1)), terms, encoded))
+	}
+	rows := []row{{"commitment", "commit", r.tx(r.contract.Commit(r.auth(0), nonce, terms, encoded))}}
+	cached, err := r.contract.Context(nil, id)
+	must(err)
+	if cached != ctx {
+		panic("cached context mismatch")
+	}
+	r.checkState(id, 0)
+	if checks {
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(witness)))
+		reject(r.contract.Lock(r.rejectingAuth(0), id))
+		reject(r.contract.Cancel(r.rejectingAuth(1), id))
+		waiting := r.snapshot()
+		before := r.balances()
+		r.tx(r.contract.Cancel(r.auth(0), id))
+		r.checkSettlement(before, [2]*big.Int{amounts[0], big.NewInt(0)}, false)
+		r.checkState(id, 4)
+		reject(r.contract.Lock(r.rejectingAuth(1), id))
+		r.restore(waiting)
+		waiting = r.snapshot()
+		before = r.balances()
+		r.advanceTo(terms.Deadline2.Uint64())
+		reject(r.contract.Lock(r.rejectingAuth(1), id))
+		r.tx(r.contract.Refund(r.auth(0), id))
+		r.checkSettlement(before, [2]*big.Int{amounts[0], big.NewInt(0)}, false)
+		r.restore(waiting)
+	}
+	rows = append(rows, row{"commitment", "lock", r.tx(r.contract.Lock(r.auth(1), id))})
+	r.checkState(id, 1)
+	before := r.balances()
+	active := r.snapshot()
+	if checks {
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(new(bn.G1).ScalarBaseMult(big.NewInt(123)))))
+		reject(r.contract.Refund(r.rejectingAuth(0), id))
+		reject(r.contract.Cancel(r.rejectingAuth(0), id))
+		reject(r.contract.Lock(r.rejectingAuth(1), id))
+		// Either party may settle with the valid witness before a complaint.
+		r.tx(r.contract.Release(r.auth(1), id, point(witness)))
+		r.checkSettlement(before, amounts, true)
+		r.checkState(id, 3)
+		r.restore(active)
+		active = r.snapshot()
+	}
+	rows = append(rows, row{"optimistic", "release", r.tx(r.contract.Release(r.auth(0), id, point(witness)))})
+	r.checkSettlement(before, amounts, true)
+	r.checkState(id, 3)
+	if checks {
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(witness)))
+		reject(r.contract.Refund(r.rejectingAuth(1), id))
+		reject(r.contract.Lock(r.rejectingAuth(1), id))
+	}
+	r.restore(active)
+	if checks {
+		reject(r.contract.Complain(r.rejectingAuth(1), id))
+	}
+	r.advanceTo(terms.Deadline1.Uint64())
 	if checks {
 		reject(r.contract.Complain(r.rejectingAuth(0), id))
 	}
-	r.advance(3601)
-	rows = append(rows, row{"recovery", "complain", r.tx(r.contract.Complain(r.auth(0), id))})
-	var recoverySnapshot string
-	must(r.rpc.CallContext(r.ctx, &recoverySnapshot, "evm_snapshot"))
-	local, _, err := fairswap.Open(proofs[1].C[0], r.sk[0], ctx[1], 0)
+	rows = append(rows, row{"recovery", "complain", r.tx(r.contract.Complain(r.auth(1), id))})
+	r.checkState(id, 2)
+	recovery := r.snapshot()
+	local, localProof, err := fairswap.Open(proof.C[0], r.sk[1], ctx, 0)
 	must(err)
+	if checks {
+		reject(r.contract.SubmitWatcherShare(r.rejectingAuth(1), id, big.NewInt(0), point(local), point(localProof.C1), point(localProof.C2), localProof.Response))
+		// A late direct release remains valid while watcher recovery is active.
+		r.tx(r.contract.Release(r.auth(0), id, point(witness)))
+		r.checkSettlement(before, amounts, true)
+		r.restore(recovery)
+		recovery = r.snapshot()
+	}
 	recoveredShares := []*bn.G1{local}
 	indices := []int{0}
 	for i := 0; i < t; i++ {
-		index := i + 2
-		k, p, err := fairswap.Open(proofs[1].C[index], r.sk[index], ctx[1], index)
+		index, account := i+1, i+2
+		k, p, err := fairswap.Open(proof.C[index], r.sk[account], ctx, index)
 		must(err)
 		if checks {
-			_, wrong, err := fairswap.Open(proofs[1].C[index], r.sk[index], ctx[0], index)
+			wrongCtx := ctx
+			wrongCtx[0] ^= 1
+			_, wrong, err := fairswap.Open(proof.C[index], r.sk[account], wrongCtx, index)
 			must(err)
-			reject(r.contract.SubmitWatcherShare(r.rejectingAuth(index), id, big.NewInt(int64(index)), point(k), point(wrong.C1), point(wrong.C2), wrong.Response))
+			reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(wrong.C1), point(wrong.C2), wrong.Response))
 		}
-		rows = append(rows, row{"recovery", "watcher_open", r.tx(r.contract.SubmitWatcherShare(r.auth(index), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response))})
+		rows = append(rows, row{"recovery", "watcher_open", r.tx(r.contract.SubmitWatcherShare(r.auth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response))})
 		ok, stored, err := r.contract.WatcherShare(nil, id, big.NewInt(int64(index)))
 		must(err)
 		if !ok {
 			panic("missing accepted watcher share")
 		}
-		decoded := decodePoint(stored)
-		recoveredShares = append(recoveredShares, decoded)
+		recoveredShares = append(recoveredShares, decodePoint(stored))
 		indices = append(indices, index)
 		if checks {
-			reject(r.contract.SubmitWatcherShare(r.rejectingAuth(index), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response))
-			reject(r.contract.Determine(r.rejectingAuth(0), id))
+			reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response))
 		}
+	}
+	r.checkState(id, 2)
+	if checks {
+		r.checkSettlement(before, [2]*big.Int{big.NewInt(0), big.NewInt(0)}, false)
+		reject(r.contract.Refund(r.rejectingAuth(1), id))
 	}
 	recovered, err := lsss.GrpRecon(root, recoveredShares, indices)
 	must(err)
-	if !bytes.Equal(recovered.Marshal(), witness[1].Marshal()) || !fairswap.VerifyRelease(recovered, proofs[1].Tag) {
+	if !bytes.Equal(recovered.Marshal(), witness.Marshal()) || !fairswap.VerifyRelease(recovered, proof.Tag) {
 		panic("recovered root mismatch")
 	}
-	rows = append(rows, row{"recovery", "release_recovered", r.tx(r.contract.Release(r.auth(0), id, big.NewInt(1), point(recovered)))})
-	rows = append(rows, row{"recovery", "determine", r.tx(r.contract.Determine(r.auth(0), id))})
+	rows = append(rows, row{"recovery", "release_recovered", r.tx(r.contract.Release(r.auth(1), id, point(recovered)))})
 	r.checkSettlement(before, amounts, true)
+	r.checkState(id, 3)
 	if checks {
-		must(r.rpc.CallContext(r.ctx, &restored, "evm_revert", recoverySnapshot))
-		if !restored {
-			panic("recovery snapshot restore failed")
-		}
-		r.advance(3601)
-		reject(r.contract.Release(r.rejectingAuth(0), id, big.NewInt(1), point(witness[1])))
-		rows = append(rows, row{"failure", "determine", r.tx(r.contract.Determine(r.auth(0), id))})
+		r.restore(recovery)
+		r.advanceTo(terms.Deadline2.Uint64())
+		reject(r.contract.Release(r.rejectingAuth(1), id, point(witness)))
+		rows = append(rows, row{"failure", "refund", r.tx(r.contract.Refund(r.auth(1), id))})
 		r.checkSettlement(before, amounts, false)
+		r.checkState(id, 4)
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(witness)))
+		reject(r.contract.Refund(r.rejectingAuth(0), id))
 	}
 	return id, rows
 }
 func policy(n, t int) *node.Node {
-	root := node.NewNode(false, 3, 2, big.NewInt(0))
-	w := node.NewNode(false, n, t, big.NewInt(3))
-	root.Children = []*node.Node{node.NewNode(true, 0, 1, big.NewInt(1)), node.NewNode(true, 0, 1, big.NewInt(2)), w}
+	root := node.NewNode(false, 2, 2, big.NewInt(0))
+	w := node.NewNode(false, n, t, big.NewInt(2))
+	root.Children = []*node.Node{node.NewNode(true, 0, 1, big.NewInt(1)), w}
 	for i := 0; i < n; i++ {
 		w.Children = append(w.Children, node.NewNode(true, 0, 1, big.NewInt(int64(i+1))))
 	}

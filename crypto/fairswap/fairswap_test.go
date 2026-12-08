@@ -10,14 +10,14 @@ import (
 )
 
 func TestJointRootAndRecovery(t *testing.T) {
-	root := node.NewNode(false, 3, 2, big.NewInt(0))
-	watchers := node.NewNode(false, 3, 2, big.NewInt(3))
-	root.Children = []*node.Node{node.NewNode(true, 0, 1, big.NewInt(1)), node.NewNode(true, 0, 1, big.NewInt(2)), watchers}
+	root := node.NewNode(false, 2, 2, big.NewInt(0))
+	watchers := node.NewNode(false, 3, 2, big.NewInt(2))
+	root.Children = []*node.Node{node.NewNode(true, 0, 1, big.NewInt(1)), watchers}
 	for i := 0; i < 3; i++ {
 		watchers.Children = append(watchers.Children, node.NewNode(true, 0, 1, big.NewInt(int64(i+1))))
 	}
-	sk := make([]*big.Int, 5)
-	pk := make([]*bn.G1, 5)
+	sk := make([]*big.Int, 4)
+	pk := make([]*bn.G1, 4)
 	for i := range sk {
 		sk[i], pk[i] = ssspvgss.PVGSSSetup()
 	}
@@ -40,7 +40,7 @@ func TestJointRootAndRecovery(t *testing.T) {
 		if !VerifyRelease(secret, p.Tag) || VerifyRelease(new(bn.G1).ScalarBaseMult(big.NewInt(43)), p.Tag) {
 			t.Fatal("release verification")
 		}
-		indices := []int{0, 2, 3}
+		indices := []int{0, 1, 2}
 		shares := make([]*bn.G1, len(indices))
 		for j, i := range indices {
 			var openingErr error
@@ -53,8 +53,11 @@ func TestJointRootAndRecovery(t *testing.T) {
 		if err != nil || !VerifyRelease(recovered, p.Tag) {
 			t.Fatalf("watcher recovery failed: %v", err)
 		}
-		if _, err := lsss.ReconstructionWeightsForRows(lsss.Convert(root), []int{0, 2}); err == nil {
+		if _, err := lsss.ReconstructionWeightsForRows(lsss.Convert(root), []int{0, 1}); err == nil {
 			t.Fatal("under-threshold set authorized")
+		}
+		if _, err := lsss.ReconstructionWeightsForRows(lsss.Convert(root), []int{1, 2, 3}); err == nil {
+			t.Fatal("watchers alone authorized")
 		}
 		tag := p.Tag
 		p.Tag = new(bn.G2).ScalarBaseMult(big.NewInt(43))
@@ -62,8 +65,8 @@ func TestJointRootAndRecovery(t *testing.T) {
 			t.Fatal("unbound tag accepted")
 		}
 		p.Tag = tag
-		original := p.Responses[4]
-		p.Responses[4] = new(big.Int).Mod(new(big.Int).Add(original, big.NewInt(1)), bn.Order)
+		original := p.Responses[3]
+		p.Responses[3] = new(big.Int).Mod(new(big.Int).Add(original, big.NewInt(1)), bn.Order)
 		if Verify(root, pk, p, ctx, false) || Verify(root, pk, p, ctx, true) {
 			t.Fatal("inconsistent leaf accepted")
 		}

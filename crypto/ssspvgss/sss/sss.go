@@ -55,10 +55,6 @@ func GrpShare(S *bn128.G1, n, t int) ([]*bn128.G1, error) {
 }
 
 func GrpRecon(Q []*bn128.G1, I []*big.Int) (*bn128.G1, error) {
-	// I := make([]*big.Int, len(Q))
-	// for i := 0; i < len(Q); i++ {
-	// 	I[i] = big.NewInt(int64(i + 1))
-	// }
 	lambdas, _ := PrecomputeLagrangeCoefficients(I)
 	Secret := new(bn128.G1).ScalarBaseMult(big.NewInt(0))
 	for i := 0; i < len(Q); i++ {

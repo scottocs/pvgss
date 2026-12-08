@@ -1,0 +1,16 @@
+{
+  "bootstrap_transactions": [
+    "0xfc316d2130abd566d4d6675594c05627d75974e14e27e92eda2aae70ffb20175",
+    "0x4bb669408c6860db2db5f28e617f211ad4523991d2f9dd964392929813dac239"
+  ],
+  "created_utc": "2026-12-08T09:36:10Z",
+  "eip1559_denominator": 250,
+  "eip1559_elasticity": 6,
+  "final_l2_base_fee_wei": "1",
+  "final_l2_block": 143,
+  "initial_l2_base_fee_wei": "619734197",
+  "l1_chain_id": "3151908",
+  "l2_chain_id": "2151908",
+  "note": "L1 services funded from the devnet faucet. Initial empty-network base fee decayed with temporary denominator=1; restored to 250/6 before measurements. pvTLC bytecode unchanged.",
+  "system_config": "0x6a391CAdE49d3d6A377c1D90316d5C25b2504058"
+}

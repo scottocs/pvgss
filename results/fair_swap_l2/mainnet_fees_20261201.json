@@ -1,0 +1,30 @@
+{
+  "rpc": "https://mainnet.optimism.io",
+  "queried_utc": "2026-12-08T10:15:27.945266+00:00",
+  "target_date_utc": "2026-12-01",
+  "first_block": 160242212,
+  "last_block": 160285411,
+  "blocks": 43200,
+  "base_fee_wei": {
+    "min": 1604,
+    "median": 5975.0,
+    "mean": 6578.504791666666,
+    "max": 19050
+  },
+  "block_p50_execution_gas_price_wei": {
+    "min": 2604,
+    "median": 7018.5,
+    "mean": 26366.45803240741,
+    "max": 40362702
+  },
+  "metric": "For each block, baseFeePerGas plus eth_feeHistory reward percentile 50 (gas-use-weighted within the block); then equal-weight aggregation across all UTC-day blocks. Not the median/mean across all transactions. Excludes L1 data and operator fees.",
+  "first_block_hash": "0xe92914c61e094b763904b314550e1829767eef7aa01c0659ff1122bb6fe57d55",
+  "next_day_first_block_hash": "0xd81baff23291bb9b2f152525c9fcecda6a65b9d9612a66d10acf1d5c20f80f08",
+  "current_rpc_quote": {
+    "queried_utc": "2026-12-08T10:13:15Z",
+    "gas_price_wei": 1002250,
+    "base_fee_wei": 2250,
+    "block": 160563009,
+    "source": "eth_gasPrice and eth_getBlockByNumber(latest)"
+  }
+}

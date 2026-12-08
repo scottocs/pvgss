@@ -1,0 +1,24 @@
+{
+  "inputs": [
+    "results/fair_swap_l2/opstack_gas.csv",
+    "results/fair_swap_l2/opstack_majority_gas.csv"
+  ],
+  "baseline_l1_inputs": [
+    "results/fair_swap/fair_swap_summary.csv",
+    "results/fair_swap/fair_swap_majority_summary.csv"
+  ],
+  "artifacts_sha256": {
+    "results/fair_swap_l2/opstack_gas.csv": "84f93568b3f0fcdb66dc6bec8b4edffcd764430c5d90ff4f5e7319dd088e6d72",
+    "results/fair_swap_l2/opstack_majority_gas.csv": "8ebb7e286a6d0e370cdb406ad270166d36a84e03c56c26c0b0321dc0f0eacaf1",
+    "results/fair_swap/fair_swap_summary.csv": "ccf9a62a2cb6b59d6543847222bdf479da89d785d98e471ac4b89a1cd4a91785",
+    "results/fair_swap/fair_swap_majority_summary.csv": "10185d86de6cf255a6caaf2987330c845818423c1ad6882a951c190450eb3535"
+  },
+  "transactions": 228,
+  "lifecycle_runs": 36,
+  "eth_usd": "1662",
+  "baseline_l1_gas_price_gwei": "0.122",
+  "baseline_price_reference_date": "2026-12-01",
+  "l2_fees": "Actual local-devnet receipts and native balance decreases; no replacement gas price.",
+  "comparison": "Local OP Stack fees against the existing L1 gas measurements at the stated L1 price; not a live-mainnet fee quotation.",
+  "aggregation": "Median of per-run lifecycle sums. Stage medians are reported separately."
+}

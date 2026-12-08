@@ -1,0 +1,42 @@
+{
+  "client": "Geth/v1.16.9-stable-95665d57/linux-arm64/go1.24.13",
+  "genesis_hash": "0xf2f2c3de5cdfdeefb6f6773c54886c1091748dc65da2e0c0ac5cf95ebdb1e865",
+  "genesis": {
+    "config": {
+      "chainId": 1337,
+      "homesteadBlock": 0,
+      "eip150Block": 0,
+      "eip155Block": 0,
+      "eip158Block": 0,
+      "byzantiumBlock": 0,
+      "constantinopleBlock": 0,
+      "petersburgBlock": 0,
+      "istanbulBlock": 0,
+      "muirGlacierBlock": 0,
+      "berlinBlock": 0,
+      "londonBlock": 0,
+      "terminalTotalDifficulty": 0,
+      "shanghaiTime": 0,
+      "cancunTime": 0,
+      "blobSchedule": {
+        "cancun": {
+          "target": 3,
+          "max": 6,
+          "baseFeeUpdateFraction": 3338477
+        }
+      }
+    },
+    "gasLimit": "0x3938700",
+    "difficulty": "0x0",
+    "baseFeePerGas": "0x1",
+    "alloc": {
+      "f39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
+        "balance": "1000000000000000000000000"
+      }
+    }
+  },
+  "genesis_file_sha256": "fd55f045699b85c976d602e52ebd76b8225b2fe7769deae06f4002bc571edbaa",
+  "image_digest": "ethereum/client-go@sha256:2dd7ef210a1a3fb87887676f7ead1b98161af83810928cdf6fc5b84bcdcc8ef4",
+  "mode": "Geth --dev --dev.period=0, private L1 execution; gas evaluation excludes consensus latency",
+  "rpc": "http://127.0.0.1:18545"
+}

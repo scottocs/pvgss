@@ -1,8 +1,6 @@
 package ssspvgss
 
 import (
-	// "errors"
-
 	"crypto/rand"
 	"fmt"
 	"math/big"

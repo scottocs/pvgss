@@ -6,8 +6,6 @@ toolchain go1.24.3
 
 require (
 	github.com/ethereum/go-ethereum v1.15.11
-	github.com/fentec-project/bn256 v0.0.0-20190726093940-0d0fc8bfeed0
-	github.com/fentec-project/gofe v0.0.0-20220829150550-ccc7482d20ef
 	github.com/joho/godotenv v1.5.1
 	github.com/stretchr/testify v1.10.0
 	golang.org/x/sys v0.30.0
@@ -32,7 +30,6 @@ require (
 	github.com/gorilla/websocket v1.4.2 // indirect
 	github.com/holiman/uint256 v1.3.2 // indirect
 	github.com/mmcloughlin/addchain v0.4.0 // indirect
-	github.com/pkg/errors v0.9.1 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/shirou/gopsutil v3.21.4-0.20210419000835-c7a38de76ee5+incompatible // indirect
 	github.com/supranational/blst v0.3.14 // indirect

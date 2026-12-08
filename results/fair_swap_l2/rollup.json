@@ -1,0 +1,45 @@
+{
+  "genesis": {
+    "l1": {
+      "hash": "0x9a00fb15a51d7b591f84a770b12e2ce2e8c1d0623a279b856d52c24ad48e3890",
+      "number": 26
+    },
+    "l2": {
+      "hash": "0x8a766359112bcbe8ed8f7198d4e38b500bfd02e3b6b13045d9dbdf97757a08ad",
+      "number": 0
+    },
+    "l2_time": 1796722284,
+    "system_config": {
+      "batcherAddr": "0xd3f2c5afb2d76f5579f326b0cd7da5f5a4126c35",
+      "overhead": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "scalar": "0x010000000000000000000000000000000000000000000000000c5fc500000558",
+      "gasLimit": 60000000,
+      "eip1559Params": "0x0000000000000000",
+      "operatorFeeParams": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "block_time": 2,
+  "max_sequencer_drift": 600,
+  "seq_window_size": 3600,
+  "channel_timeout": 300,
+  "l1_chain_id": 3151908,
+  "l2_chain_id": 2151908,
+  "regolith_time": 0,
+  "canyon_time": 0,
+  "delta_time": 0,
+  "ecotone_time": 0,
+  "fjord_time": 0,
+  "granite_time": 0,
+  "holocene_time": 0,
+  "isthmus_time": 0,
+  "batch_inbox_address": "0x00a4fe4c6aaa0729d7699c387e7f281dd64afa2a",
+  "deposit_contract_address": "0xba92a8d020315a3236c5423331974e07cd254ddf",
+  "l1_system_config_address": "0x6a391cade49d3d6a377c1d90316d5c25b2504058",
+  "protocol_versions_address": "0xb74bb6ae1a1804d283d17e95620da9b9b0e6e0da",
+  "chain_op_config": {
+    "eip1559Elasticity": 6,
+    "eip1559Denominator": 50,
+    "eip1559DenominatorCanyon": 250
+  }
+}
+

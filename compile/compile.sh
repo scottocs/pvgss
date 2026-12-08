@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
-for Name in Dex PVETH PVUSDT FairSwap; do
+for Name in PVETH PVUSDT FairSwap; do
     echo "Compiling $Name..."
     solc --via-ir --evm-version paris --optimize --optimize-runs 1 --abi --bin \
         "./contract/$Name/$Name.sol" -o "./contract/$Name" --overwrite
