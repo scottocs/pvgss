@@ -29,6 +29,7 @@ log.txt
 *.synctex.gz
 /output/pdf/
 /output/artifact/
+/results/
 /deployments/
 compile/contract/FairSwap/FairSwap.go
 **/*.bin-runtime
