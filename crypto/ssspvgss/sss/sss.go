@@ -4,7 +4,7 @@ package sss
 import (
 	"crypto/rand"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 )
 
 func Share(s *big.Int, n, t int) ([]*big.Int, error) {
@@ -12,13 +12,13 @@ func Share(s *big.Int, n, t int) ([]*big.Int, error) {
 	cofficients := make([]*big.Int, t)
 	cofficients[0] = s
 	for i := 1; i < t; i++ {
-		cofficients[i], _ = rand.Int(rand.Reader, bn128.Order)
+		cofficients[i], _ = rand.Int(rand.Reader, bls.Order)
 	}
 	// Generate secret shares
 	shares := make([]*big.Int, n)
 	for i := 0; i < n; i++ {
 		x := big.NewInt(int64(i + 1))
-		shares[i] = evaluatePolynomial(cofficients, x, bn128.Order)
+		shares[i] = evaluatePolynomial(cofficients, x, bls.Order)
 	}
 	return shares, nil
 }
@@ -30,13 +30,13 @@ func Recon(Q []*big.Int, I []*big.Int, threshold int) (*big.Int, error) {
 		lambda_i := lambdas[i]
 		temp := new(big.Int).Mul(Q[i], lambda_i)
 		secret.Add(secret, temp)
-		secret.Mod(secret, bn128.Order)
+		secret.Mod(secret, bls.Order)
 	}
 	return secret, nil
 }
 
-func GrpShare(S *bn128.G1, n, t int) ([]*bn128.G1, error) {
-	order := bn128.Order
+func GrpShare(S *bls.G1, n, t int) ([]*bls.G1, error) {
+	order := bls.Order
 
 	cofficients := make([]*big.Int, t)
 	cofficients[0] = new(big.Int).SetInt64(0) // 初始化为0
@@ -44,22 +44,22 @@ func GrpShare(S *bn128.G1, n, t int) ([]*bn128.G1, error) {
 		cofficients[i], _ = rand.Int(rand.Reader, order)
 	}
 
-	shares := make([]*bn128.G1, n)
+	shares := make([]*bls.G1, n)
 	for i := 0; i < n; i++ {
 		x := big.NewInt(int64(i + 1))
 		ployres := evaluatePolynomial(cofficients, x, order)
-		temp := new(bn128.G1).ScalarBaseMult(ployres)
-		shares[i] = new(bn128.G1).Add(S, temp)
+		temp := new(bls.G1).ScalarBaseMult(ployres)
+		shares[i] = new(bls.G1).Add(S, temp)
 	}
 	return shares, nil
 }
 
-func GrpRecon(Q []*bn128.G1, I []*big.Int) (*bn128.G1, error) {
+func GrpRecon(Q []*bls.G1, I []*big.Int) (*bls.G1, error) {
 	lambdas, _ := PrecomputeLagrangeCoefficients(I)
-	Secret := new(bn128.G1).ScalarBaseMult(big.NewInt(0))
+	Secret := new(bls.G1).ScalarBaseMult(big.NewInt(0))
 	for i := 0; i < len(Q); i++ {
 		lambda_i := lambdas[i]
-		temp := new(bn128.G1).ScalarMult(Q[i], lambda_i)
+		temp := new(bls.G1).ScalarMult(Q[i], lambda_i)
 		Secret.Add(Secret, temp)
 	}
 	return Secret, nil
@@ -86,7 +86,7 @@ func evaluatePolynomial(coefficients []*big.Int, x, order *big.Int) *big.Int {
 func PrecomputeLagrangeCoefficients(I []*big.Int) ([]*big.Int, error) {
 	lambdas := make([]*big.Int, len(I))
 	k := len(I)
-	order := bn128.Order
+	order := bls.Order
 	for i := 0; i < k; i++ {
 		lambda_i := big.NewInt(1)
 		for j := 0; j < k; j++ {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ func main() {
 	l2RPC := flag.String("l2", "", "local L2 RPC")
 	wallets := flag.String("wallets", "", "local op-deployer wallets.json")
 	rollup := flag.String("rollup", "", "local rollup-2151908.json")
-	out := flag.String("out", "results/fair_swap_l2/network_setup.json", "public setup record")
+	out := flag.String("out", "results/bls12-381/fair_swap_l2/network_setup.json", "public setup record")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -138,6 +139,7 @@ func main() {
 	record := map[string]any{"created_utc": time.Now().UTC().Format(time.RFC3339), "l1_chain_id": chain.String(), "l2_chain_id": l2Chain.String(), "system_config": rollupConfig.SystemConfig.Hex(), "initial_l2_base_fee_wei": initial.BaseFee.String(), "final_l2_base_fee_wei": final.BaseFee.String(), "final_l2_block": final.Number.Uint64(), "eip1559_denominator": 250, "eip1559_elasticity": 6, "bootstrap_transactions": transactions, "note": "L1 services funded from the devnet faucet. Initial empty-network base fee decayed with temporary denominator=1; restored to 250/6 before measurements. pvTLC bytecode unchanged."}
 	data, err = json.MarshalIndent(record, "", "  ")
 	must(err)
+	must(os.MkdirAll(filepath.Dir(*out), 0755))
 	must(os.WriteFile(*out, append(data, '\n'), 0644))
 	fmt.Println("Devnet prepared; L2 base fee wei:", final.BaseFee)
 }

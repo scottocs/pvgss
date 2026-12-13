@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	bn "pvgss/bn128"
 	swap "pvgss/compile/contract/FairSwap"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/fairswap"
 	"pvgss/crypto/ssspvgss/gss"
 )
@@ -26,7 +26,7 @@ func TestGethBenchmarks(t *testing.T) {
 	}
 	out := *testGethOutput
 	if out == "" {
-		out = filepath.Join("..", "..", "results", "fair_swap")
+		out = filepath.Join("..", "..", "results", "bls12-381", "fair_swap")
 	}
 	for _, c := range []struct {
 		name      string
@@ -44,7 +44,7 @@ func TestOPStackBenchmarks(t *testing.T) {
 	}
 	out := *testOPOutput
 	if out == "" {
-		out = filepath.Join("..", "..", "results", "fair_swap_l2")
+		out = filepath.Join("..", "..", "results", "bls12-381", "fair_swap_l2")
 	}
 	for _, c := range []struct {
 		name, counts string
@@ -62,7 +62,7 @@ func TestApplicationPaths(t *testing.T) {
 		endpoint = os.Getenv("PVGSS_FAIRSWAP_TEST_RPC")
 	}
 	if endpoint == "" {
-		t.Skip("set PVGSS_FAIRSWAP_TEST_RPC to a local Ganache endpoint")
+		t.Skip("set PVGSS_FAIRSWAP_TEST_RPC to a local EIP-2537 endpoint with snapshot and time-travel RPC")
 	}
 	r := newRunner(endpoint, 5)
 	defer r.rpc.Close()
@@ -92,16 +92,16 @@ func (r *runner) rejectInconsistentSharing(t *testing.T, mode uint8) {
 	must(err)
 	masks, err := gss.GSSShare(mask, root)
 	must(err)
-	values[3] = new(big.Int).Mod(new(big.Int).Add(values[3], big.NewInt(1)), bn.Order)
-	pk := append([]*bn.G1{r.pk[1]}, r.pk[2:5]...)
-	p := &fairswap.Sharing{Tag: new(bn.G2).ScalarBaseMult(secret), TagCommit: new(bn.G2).ScalarBaseMult(mask), Responses: make([]*big.Int, 4)}
+	values[3] = new(big.Int).Mod(new(big.Int).Add(values[3], big.NewInt(1)), bls.Order)
+	pk := append([]*bls.G1{r.pk[1]}, r.pk[2:5]...)
+	p := &fairswap.Sharing{Tag: new(bls.G2).ScalarBaseMult(secret), TagCommit: new(bls.G2).ScalarBaseMult(mask), Responses: make([]*big.Int, 4)}
 	for i := range pk {
-		p.C = append(p.C, new(bn.G1).ScalarMult(pk[i], values[i]))
-		p.Cp = append(p.Cp, new(bn.G1).ScalarMult(pk[i], masks[i]))
+		p.C = append(p.C, new(bls.G1).ScalarMult(pk[i], values[i]))
+		p.Cp = append(p.Cp, new(bls.G1).ScalarMult(pk[i], masks[i]))
 	}
 	c := fairswap.Challenge(ctx, pk, p)
 	response := func(a, b *big.Int) *big.Int {
-		return new(big.Int).Mod(new(big.Int).Sub(a, new(big.Int).Mul(c, b)), bn.Order)
+		return new(big.Int).Mod(new(big.Int).Sub(a, new(big.Int).Mul(c, b)), bls.Order)
 	}
 	p.Shat = response(mask, secret)
 	for i := range pk {

@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/node"
 )
 
@@ -34,7 +34,7 @@ func multiplyMatrix(A, B [][]*big.Int) ([][]*big.Int, error) {
 			for k := 0; k < m; k++ {
 				term := new(big.Int).Mul(A[i][k], B[k][j])
 				C[i][j].Add(C[i][j], term)
-				C[i][j].Mod(C[i][j], bn128.Order)
+				C[i][j].Mod(C[i][j], bls.Order)
 			}
 		}
 	}
@@ -51,7 +51,7 @@ func Share(s *big.Int, AA *node.Node) ([]*big.Int, error) {
 	v := make([]*big.Int, matrixCols)
 	v[0] = s
 	for i := 0; i < matrixCols-1; i++ {
-		v[i+1], _ = rand.Int(rand.Reader, bn128.Order)
+		v[i+1], _ = rand.Int(rand.Reader, bls.Order)
 		// v[i+1] = big.NewInt(int64(i + 1))
 	}
 	v2 := make([][]*big.Int, matrixCols)
@@ -81,9 +81,9 @@ func Recon(AA *node.Node, shares []*big.Int, I []int) (*big.Int, error) {
 			return nil, fmt.Errorf("share at index %d is nil", idx)
 		}
 		term := new(big.Int).Mul(weights[i], shares[idx])
-		term.Mod(term, bn128.Order)
+		term.Mod(term, bls.Order)
 		secret.Add(secret, term)
-		secret.Mod(secret, bn128.Order)
+		secret.Mod(secret, bls.Order)
 	}
 	return secret, nil
 }
@@ -106,9 +106,9 @@ func RecoverSecret(AA *node.Node, shares []*big.Int) (*big.Int, error) {
 			return nil, fmt.Errorf("share at index %d is nil", i)
 		}
 		term := new(big.Int).Mul(weights[i], shares[i])
-		term.Mod(term, bn128.Order)
+		term.Mod(term, bls.Order)
 		secret.Add(secret, term)
-		secret.Mod(secret, bn128.Order)
+		secret.Mod(secret, bls.Order)
 	}
 	return secret, nil
 }
@@ -124,7 +124,7 @@ func ReconstructionWeights(matrix [][]*big.Int) ([]*big.Int, error) {
 		aug[row] = make([]*big.Int, n+1)
 		for col := 0; col < n; col++ {
 			aug[row][col] = new(big.Int).Set(matrix[col][row])
-			aug[row][col].Mod(aug[row][col], bn128.Order)
+			aug[row][col].Mod(aug[row][col], bls.Order)
 		}
 		aug[row][n] = big.NewInt(0)
 		if row == 0 {
@@ -149,13 +149,13 @@ func ReconstructionWeights(matrix [][]*big.Int) ([]*big.Int, error) {
 		if pivotRow != currentRow {
 			aug[currentRow], aug[pivotRow] = aug[pivotRow], aug[currentRow]
 		}
-		inv := new(big.Int).ModInverse(aug[currentRow][col], bn128.Order)
+		inv := new(big.Int).ModInverse(aug[currentRow][col], bls.Order)
 		if inv == nil {
 			return nil, fmt.Errorf("matrix pivot is not invertible")
 		}
 		for k := col; k <= n; k++ {
 			aug[currentRow][k].Mul(aug[currentRow][k], inv)
-			aug[currentRow][k].Mod(aug[currentRow][k], bn128.Order)
+			aug[currentRow][k].Mod(aug[currentRow][k], bls.Order)
 		}
 		for row := 0; row < d; row++ {
 			if row == currentRow || aug[row][col].Sign() == 0 {
@@ -164,9 +164,9 @@ func ReconstructionWeights(matrix [][]*big.Int) ([]*big.Int, error) {
 			factor := new(big.Int).Set(aug[row][col])
 			for k := col; k <= n; k++ {
 				term := new(big.Int).Mul(factor, aug[currentRow][k])
-				term.Mod(term, bn128.Order)
+				term.Mod(term, bls.Order)
 				aug[row][k].Sub(aug[row][k], term)
-				aug[row][k].Mod(aug[row][k], bn128.Order)
+				aug[row][k].Mod(aug[row][k], bls.Order)
 			}
 		}
 		pivotCols = append(pivotCols, col)
@@ -213,7 +213,7 @@ func ReconstructionWeightsForRows(matrix [][]*big.Int, I []int) ([]*big.Int, err
 	return ReconstructionWeights(rows)
 }
 
-func GrpShare(S *bn128.G1, AA *node.Node) ([]*bn128.G1, error) {
+func GrpShare(S *bls.G1, AA *node.Node) ([]*bls.G1, error) {
 	matrix := Convert(AA)
 	if len(matrix) == 0 || len(matrix[0]) == 0 {
 		return nil, fmt.Errorf("something went wrong")
@@ -223,22 +223,22 @@ func GrpShare(S *bn128.G1, AA *node.Node) ([]*bn128.G1, error) {
 	v := make([]*big.Int, matrixCols)
 	v[0] = big.NewInt(int64(1))
 	for i := 0; i < matrixCols-1; i++ {
-		v[i+1], _ = rand.Int(rand.Reader, bn128.Order)
+		v[i+1], _ = rand.Int(rand.Reader, bls.Order)
 		// v[i+1] = big.NewInt(int64(i + 1))
 	}
 	v2 := make([][]*big.Int, matrixCols)
 	for i, vi := range v {
 		v2[i] = []*big.Int{vi}
 	}
-	shares := make([]*bn128.G1, matrixRows)
+	shares := make([]*bls.G1, matrixRows)
 	lambdas, _ := multiplyMatrix(matrix, v2)
 	for i, lambda := range lambdas {
-		shares[i] = new(bn128.G1).ScalarMult(S, lambda[0])
+		shares[i] = new(bls.G1).ScalarMult(S, lambda[0])
 	}
 	return shares, nil
 }
 
-func GrpRecon(AA *node.Node, recoverShares []*bn128.G1, I []int) (*bn128.G1, error) {
+func GrpRecon(AA *node.Node, recoverShares []*bls.G1, I []int) (*bls.G1, error) {
 	matrix := Convert(AA)
 	weights, err := ReconstructionWeightsForRows(matrix, I)
 	if err != nil {
@@ -247,14 +247,14 @@ func GrpRecon(AA *node.Node, recoverShares []*bn128.G1, I []int) (*bn128.G1, err
 	return GrpReconWithWeights(recoverShares, I, weights)
 }
 
-func GrpReconWithWeights(recoverShares []*bn128.G1, I []int, weights []*big.Int) (*bn128.G1, error) {
+func GrpReconWithWeights(recoverShares []*bls.G1, I []int, weights []*big.Int) (*bls.G1, error) {
 	if len(weights) != len(I) {
 		return nil, fmt.Errorf("reconstruction weight length mismatch: got %d, want %d", len(weights), len(I))
 	}
 	if len(recoverShares) < len(I) {
 		return nil, fmt.Errorf("recover share length mismatch: got %d, want at least %d", len(recoverShares), len(I))
 	}
-	reconS := new(bn128.G1).ScalarBaseMult(big.NewInt(0)) // Identity point
+	reconS := new(bls.G1).ScalarBaseMult(big.NewInt(0)) // Identity point
 	for i := range I {
 		if i >= len(recoverShares) {
 			return nil, fmt.Errorf("recover share index %d out of range (shares has %d rows)", i, len(recoverShares))
@@ -262,7 +262,7 @@ func GrpReconWithWeights(recoverShares []*bn128.G1, I []int, weights []*big.Int)
 		if recoverShares[i] == nil {
 			return nil, fmt.Errorf("share at index %d is nil", i)
 		}
-		term := new(bn128.G1).ScalarMult(recoverShares[i], weights[i])
+		term := new(bls.G1).ScalarMult(recoverShares[i], weights[i])
 		reconS.Add(reconS, term)
 	}
 	return reconS, nil
@@ -362,7 +362,7 @@ func Convert(F_A *node.Node) [][]*big.Int {
 				for v := d1; v < d1+d2-1; v++ {
 					M[u][v] = new(big.Int).Set(x)
 					x.Mul(x, a)
-					x.Mod(x, bn128.Order)
+					x.Mod(x, bls.Order)
 				}
 			}
 

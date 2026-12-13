@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/dleq"
 	"pvgss/crypto/node"
 	"testing"
@@ -20,7 +20,7 @@ func TestLSSSPVGSS(t *testing.T) {
 
 	// 1. Setup
 	SK := make([]*big.Int, num)
-	PK1 := make([]*bn128.G1, num)
+	PK1 := make([]*bls.G1, num)
 	for i := 0; i < num; i++ {
 		SK[i], PK1[i] = PVGSSSetup()
 	}
@@ -38,7 +38,7 @@ func TestLSSSPVGSS(t *testing.T) {
 	}
 	X.Children = Xp
 	//2.2 Generates PVGSS shares
-	s, _ := rand.Int(rand.Reader, bn128.Order)
+	s, _ := rand.Int(rand.Reader, bls.Order)
 	C, prfs, err := PVGSSShare(s, root, PK1)
 	if err != nil {
 		t.Fatalf("pvgss failed to share: %v\n", err)
@@ -58,7 +58,7 @@ func TestLSSSPVGSS(t *testing.T) {
 	fmt.Println("isShareValid : ", isShareValid)
 
 	// 4.PreRecon
-	decShares := make([]*bn128.G1, num)
+	decShares := make([]*bls.G1, num)
 	proofs := make([]*dleq.DLEQProof, num)
 	for i := 0; i < num; i++ {
 		decShares[i], proofs[i], err = PVGSSPreRecon(C[i], SK[i])
@@ -78,10 +78,10 @@ func TestLSSSPVGSS(t *testing.T) {
 	fmt.Println("isKeyValidRes : ", isKeyValid)
 
 	// 6.Recon
-	onrgnS := new(bn128.G1).ScalarBaseMult(s)
+	onrgnS := new(bls.G1).ScalarBaseMult(s)
 	// A and B
 	I1 := []int{0, 1}
-	Q1 := make([]*bn128.G1, 2)
+	Q1 := make([]*bls.G1, 2)
 	Q1[0] = decShares[0] //A's share
 	Q1[1] = decShares[1] //B's share
 	reconS1, _ := PVGSSRecon(root, Q1, I1)
@@ -93,7 +93,7 @@ func TestLSSSPVGSS(t *testing.T) {
 	// A and Watchers
 	I2 := make([]int, 1+tx)
 	I2[0] = 0
-	Q2 := make([]*bn128.G1, 1+tx)
+	Q2 := make([]*bls.G1, 1+tx)
 	Q2[0] = decShares[0] //Alice's share
 	for i := 1; i < tx+1; i++ {
 		I2[i] = i + 1
@@ -109,7 +109,7 @@ func TestLSSSPVGSS(t *testing.T) {
 	// B and Watchers
 	I3 := make([]int, 1+tx)
 	I3[0] = 1
-	Q3 := make([]*bn128.G1, 1+tx)
+	Q3 := make([]*bls.G1, 1+tx)
 	Q3[0] = decShares[1] //Bob's share
 	for i := 1; i < tx+1; i++ {
 		I3[i] = i + 1

@@ -5,15 +5,15 @@ import (
 	"hash"
 	"math/big"
 
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/node"
 )
 
-const sharingDomain = "PVGSS-SHARE-v1"
-const dualTestDomain = "PVGSS-DUAL-v1"
+const sharingDomain = "PVGSS-SHARE-BLS12-381-v1"
+const dualTestDomain = "PVGSS-DUAL-BLS12-381-v1"
 
 // SharingChallenge hashes the complete public statement in a canonical order.
-func SharingChallenge(root *node.Node, publicKeys, ciphertexts, commitments []*bn128.G1) *big.Int {
+func SharingChallenge(root *node.Node, publicKeys, ciphertexts, commitments []*bls.G1) *big.Int {
 	h := sha256.New()
 	_, _ = h.Write([]byte(sharingDomain))
 	writeNode(h, root)
@@ -21,11 +21,11 @@ func SharingChallenge(root *node.Node, publicKeys, ciphertexts, commitments []*b
 	writePoints(h, ciphertexts)
 	writePoints(h, commitments)
 	out := new(big.Int).SetBytes(h.Sum(nil))
-	return out.Mod(out, bn128.Order)
+	return out.Mod(out, bls.Order)
 }
 
 // DualTestSeed deterministically samples the dual-code check in the random-oracle model.
-func DualTestSeed(root *node.Node, shares []*big.Int, publicKeys, ciphertexts, commitments []*bn128.G1) []byte {
+func DualTestSeed(root *node.Node, shares []*big.Int, publicKeys, ciphertexts, commitments []*bls.G1) []byte {
 	h := sha256.New()
 	_, _ = h.Write([]byte(dualTestDomain))
 	writeNode(h, root)
@@ -51,7 +51,7 @@ func writeNode(h hash.Hash, n *node.Node) {
 	}
 }
 
-func writePoints(h hash.Hash, points []*bn128.G1) {
+func writePoints(h hash.Hash, points []*bls.G1) {
 	for _, point := range points {
 		_, _ = h.Write(point.Marshal())
 	}

@@ -9,15 +9,14 @@ interface ISwapToken {
 // pvTLC: one sharing by A under 2-of(B,t-of(W)), followed by B's lock.
 // A valid release verifies the witness and exchanges both assets atomically.
 contract FairSwap {
-    uint256 constant P = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
-    uint256 constant Q = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
-    struct G1Point { uint256 X; uint256 Y; }
-    struct G2Point { uint256[2] X; uint256[2] Y; }
+    // BLS12-381 scalar field. EIP-2537 encodes each base field coordinate
+    // as two big-endian words. G1 = (x,y), G2 = (x.c0,x.c1,y.c0,y.c1).
+    uint256 constant Q = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001;
     struct Sharing {
-        G1Point[] C;
-        G1Point[] Cp;
-        G2Point tag;
-        G2Point tagCommit;
+        bytes32[4][] C;
+        bytes32[4][] Cp;
+        bytes32[8] tag;
+        bytes32[8] tagCommit;
         uint256 shat;
         uint256[] responses;
     }
@@ -43,37 +42,40 @@ contract FairSwap {
         uint8 state; // 0: waiting, 1: active, 2: recovery, 3: success, 4: failure, 5: funding
         bool[2] funded;
         bytes32 ctx;
-        G2Point tag;
-        G1Point[] ciphertexts;
+        bytes32[8] tag;
+        bytes32[4][] ciphertexts;
         mapping(uint256 => bool) watcherOpened;
-        mapping(uint256 => G1Point) watcherShares;
+        mapping(uint256 => bytes32[4]) watcherShares;
     }
-    mapping(address => G1Point) public keys;
+    mapping(address => bytes32[4]) internal registeredKeys;
     mapping(address => bool) public registered;
     mapping(uint256 => Session) internal sessions;
     event Created(uint256 indexed id);
-    event Released(uint256 indexed id, address submitter, uint256 X, uint256 Y);
-    event WatcherOpened(uint256 indexed id, uint256 indexed row, uint256 X, uint256 Y);
+    event Released(uint256 indexed id, address submitter, bytes32[4] point);
+    event WatcherOpened(uint256 indexed id, uint256 indexed row, bytes32[4] point);
     event Settled(uint256 indexed id, bool success);
 
-    function register(G1Point calldata pk) external {
-        require(!registered[msg.sender] && (pk.X != 0 || pk.Y != 0), "invalid registration");
+    function keys(address participant) external view returns (bytes32[4] memory) {
+        return registeredKeys[participant];
+    }
+    function register(bytes32[4] calldata pk) external {
+        require(!registered[msg.sender] && (pk[0] | pk[1] | pk[2] | pk[3]) != 0, "invalid registration");
         _mul(pk, 1);
         registered[msg.sender] = true;
-        keys[msg.sender] = pk;
+        registeredKeys[msg.sender] = pk;
     }
     function sessionId(address initiator, uint256 nonce) public pure returns (uint256) {
         return uint256(keccak256(abi.encode(initiator, nonce)));
     }
     function previewContext(address initiator, uint256 nonce, Terms calldata terms) public view returns (bytes32) {
-        bytes memory data = abi.encode("PVGSS-TLC-CTX-v1", address(this), block.chainid,
+        bytes memory data = abi.encode("PVGSS-TLC-CTX-BLS12-381-v1", address(this), block.chainid,
             sessionId(initiator, nonce), initiator, terms.counterparty, terms.tokens, terms.amounts,
             terms.t, terms.deadline1, terms.deadline2, terms.mode);
-        G1Point storage key = keys[terms.counterparty];
-        data = abi.encodePacked(data, terms.counterparty, key.X, key.Y);
+        bytes32[4] storage key = registeredKeys[terms.counterparty];
+        data = abi.encodePacked(data, terms.counterparty, key);
         for (uint256 i; i < terms.watchers.length; ++i) {
-            G1Point storage k = keys[terms.watchers[i]];
-            data = abi.encodePacked(data, terms.watchers[i], k.X, k.Y);
+            bytes32[4] storage k = registeredKeys[terms.watchers[i]];
+            data = abi.encodePacked(data, terms.watchers[i], k);
         }
         return sha256(data);
     }
@@ -82,15 +84,15 @@ contract FairSwap {
         return sessions[id].ctx;
     }
     function _challenge(Session storage s, Sharing calldata p) internal view returns (uint256) {
-        bytes memory data = abi.encodePacked("PVGSS-TLC-v1", s.ctx);
+        bytes memory data = abi.encodePacked("PVGSS-TLC-BLS12-381-v1", s.ctx);
         for (uint256 i; i < s.participants.length; ++i) {
-            G1Point storage k = keys[s.participants[i]];
-            data = abi.encodePacked(data, k.X, k.Y);
+            bytes32[4] storage k = registeredKeys[s.participants[i]];
+            data = abi.encodePacked(data, k);
         }
-        for (uint256 i; i < p.C.length; ++i) data = abi.encodePacked(data, p.C[i].X, p.C[i].Y);
-        data = abi.encodePacked(data, p.tag.X, p.tag.Y);
-        for (uint256 i; i < p.Cp.length; ++i) data = abi.encodePacked(data, p.Cp[i].X, p.Cp[i].Y);
-        return uint256(sha256(abi.encodePacked(data, p.tagCommit.X, p.tagCommit.Y))) % Q;
+        for (uint256 i; i < p.C.length; ++i) data = abi.encodePacked(data, p.C[i]);
+        data = abi.encodePacked(data, p.tag);
+        for (uint256 i; i < p.Cp.length; ++i) data = abi.encodePacked(data, p.Cp[i]);
+        return uint256(sha256(abi.encodePacked(data, p.tagCommit))) % Q;
     }
     function commit(uint256 nonce, Terms calldata terms, Sharing calldata p) external returns (uint256 id) {
         require(terms.counterparty != msg.sender && registered[terms.counterparty], "invalid parties");
@@ -115,17 +117,16 @@ contract FairSwap {
         uint256 c = _challenge(s, p);
         for (uint256 i; i < m; ++i) {
             require(p.responses[i] < Q, "noncanonical response");
-            G1Point memory r = _add(_mul(p.C[i], c), _mul(keys[s.participants[i]], p.responses[i]));
-            require(r.X == p.Cp[i].X && r.Y == p.Cp[i].Y, "ciphertext proof");
+            bytes32[4] memory r = _msm(p.C[i], c, registeredKeys[s.participants[i]], p.responses[i]);
+            require(_equal(r, p.Cp[i]), "ciphertext proof");
         }
-        bytes memory seedData = abi.encodePacked("PVGSS-TLC-DUAL-v1", s.ctx, c, p.shat);
+        bytes memory seedData = abi.encodePacked("PVGSS-TLC-DUAL-BLS12-381-v1", s.ctx, c, p.shat);
         for (uint256 i; i < m; ++i) seedData = abi.encodePacked(seedData, p.responses[i]);
         _testShares(p.responses, s.t, p.shat, s.mode >= 2, sha256(seedData));
-        G1Point[] memory a = new G1Point[](3); G2Point[] memory b = new G2Point[](3);
-        a[0] = G1Point(1,2); b[0] = p.tagCommit;
-        a[1] = _neg(_mul(G1Point(1,2), c)); b[1] = p.tag;
-        a[2] = _neg(_mul(G1Point(1,2), p.shat)); b[2] = _generator2();
-        require(_pair(a,b), "root proof");
+        bytes32[4] memory g = _generator();
+        // Negate the scalars in Fr, avoiding 381-bit base-field subtraction.
+        require(_pair(abi.encode(g, p.tagCommit, _mul(g, Q-c), p.tag,
+            _mul(g, Q-p.shat), _generator2())), "root proof");
         s.tag = p.tag;
         for (uint256 i; i < m; ++i) s.ciphertexts.push(p.C[i]);
         s.funded[0] = true; s.state = 5;
@@ -140,13 +141,11 @@ contract FairSwap {
         require(ISwapToken(s.tokens[1]).transferFrom(msg.sender,address(this),s.amounts[1]), "escrow failed");
         s.state = 1;
     }
-    function release(uint256 id, G1Point calldata witness) external {
+    function release(uint256 id, bytes32[4] calldata witness) external {
         Session storage s = sessions[id]; _party(s,msg.sender);
         require((s.state == 1 || s.state == 2) && block.timestamp < s.deadline2, "release closed");
-        G1Point[] memory a = new G1Point[](2); G2Point[] memory b = new G2Point[](2);
-        a[0]=witness; b[0]=_generator2(); a[1]=G1Point(1,P-2); b[1]=s.tag;
-        require(_pair(a,b), "wrong witness");
-        emit Released(id,msg.sender,witness.X,witness.Y);
+        require(_pair(abi.encode(witness, _generator2(), _negativeGenerator(), s.tag)), "wrong witness");
+        emit Released(id,msg.sender,witness);
         _settle(id,s,true);
     }
     function complain(uint256 id) external {
@@ -155,22 +154,22 @@ contract FairSwap {
         require(block.timestamp>=s.deadline1 && block.timestamp<s.deadline2, "complaint closed");
         s.state=2;
     }
-    function submitWatcherShare(uint256 id, uint256 row, G1Point calldata k, G1Point calldata a, G1Point calldata b, uint256 z) external {
+    function submitWatcherShare(uint256 id, uint256 row, bytes32[4] calldata k, bytes32[4] calldata a, bytes32[4] calldata b, uint256 z) external {
         Session storage s=sessions[id];
         require(s.state==2 && block.timestamp<s.deadline2, "recovery closed");
         require(row>=1 && row<s.participants.length && s.participants[row]==msg.sender && !s.watcherOpened[row], "invalid watcher");
         require(z<Q,"noncanonical response");
-        G1Point storage c=s.ciphertexts[row]; G1Point storage pk=keys[msg.sender];
-        uint256 challenge=uint256(sha256(abi.encodePacked("PVGSS-TLC-OPEN-v1",s.ctx,row,
-            uint256(1),uint256(2),k.X,k.Y,pk.X,pk.Y,c.X,c.Y,a.X,a.Y,b.X,b.Y)))%Q;
-        G1Point memory left=_mul(G1Point(1,2),z); G1Point memory right=_add(a,_mul(pk,challenge));
-        require(left.X==right.X && left.Y==right.Y,"opening key proof");
-        left=_mul(k,z); right=_add(b,_mul(c,challenge));
-        require(left.X==right.X && left.Y==right.Y,"opening share proof");
+        bytes32[4] storage c=s.ciphertexts[row]; bytes32[4] storage pk=registeredKeys[msg.sender];
+        bytes32[4] memory g = _generator();
+        uint256 challenge = uint256(sha256(abi.encodePacked("PVGSS-TLC-OPEN-BLS12-381-v1",
+            s.ctx, row, g, k, pk, c, a, b))) % Q;
+        // Recover each commitment with a single two-term MSM.
+        require(_equal(a, _msm(g, z, pk, Q-challenge)), "opening key proof");
+        require(_equal(b, _msm(k, z, c, Q-challenge)), "opening share proof");
         s.watcherOpened[row]=true; s.watcherShares[row]=k;
-        emit WatcherOpened(id,row,k.X,k.Y);
+        emit WatcherOpened(id,row,k);
     }
-    function watcherShare(uint256 id,uint256 row) external view returns (bool,G1Point memory) {
+    function watcherShare(uint256 id,uint256 row) external view returns (bool,bytes32[4] memory) {
         return (sessions[id].watcherOpened[row],sessions[id].watcherShares[row]);
     }
     function status(uint256 id) external view returns (uint8,bool[2] memory) {return (sessions[id].state,sessions[id].funded);}
@@ -204,7 +203,7 @@ contract FairSwap {
             uint256[] memory factorial=new uint256[](n); factorial[0]=1;
             for(uint256 i=1;i<n;++i) factorial[i]=mulmod(factorial[i-1],i,Q);
             uint256[] memory f=new uint256[](n-t);
-            for(uint256 j;j<f.length;++j) f[j]=uint256(sha256(abi.encodePacked("PVGSS-DUAL-NODE-v1",seed,uint32(1),uint32(j))))%Q;
+            for(uint256 j;j<f.length;++j) f[j]=uint256(sha256(abi.encodePacked("PVGSS-DUAL-NODE-BLS12-381-v1",seed,uint32(1),uint32(j))))%Q;
             uint256 sum;
             for(uint256 i;i<n;++i) {
                 uint256 value;
@@ -229,25 +228,53 @@ contract FairSwap {
         require(x!=0,"zero divisor"); uint256[6] memory input=[uint256(32),32,32,x,Q-2,Q]; uint256[1] memory out;
         bool ok; assembly {ok:=staticcall(gas(),5,input,192,out,32)} require(ok,"inverse failed"); return out[0];
     }
-    function _add(G1Point memory a,G1Point memory b) internal view returns(G1Point memory r) {
-        uint256[4] memory input=[a.X,a.Y,b.X,b.Y]; bool ok;
-        assembly {ok:=staticcall(gas(),6,input,128,r,64)} require(ok,"G1 add failed");
+    function _equal(bytes32[4] memory a, bytes32[4] memory b) internal pure returns (bool) {
+        return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
     }
-    function _mul(G1Point memory a,uint256 k) internal view returns(G1Point memory r) {
-        uint256[3] memory input=[a.X,a.Y,k]; bool ok;
-        assembly {ok:=staticcall(gas(),7,input,96,r,64)} require(ok,"G1 mul failed");
+
+    // EIP-2537 G1MSM checks subgroup membership for every point. Check
+    // output sizes too, since calling an absent precompile can return success.
+    function _g1msm(bytes memory input) internal view returns (bytes32[4] memory) {
+        (bool ok, bytes memory result) = address(0x0c).staticcall(input);
+        require(ok && result.length == 128, "BLS G1MSM failed");
+        return abi.decode(result, (bytes32[4]));
     }
-    function _neg(G1Point memory a) internal pure returns(G1Point memory) {return G1Point(a.X,a.Y==0?0:P-a.Y);}
-    function _pair(G1Point[] memory a,G2Point[] memory b) internal view returns(bool) {
-        uint256[] memory input=new uint256[](a.length*6);
-        for(uint256 i;i<a.length;++i) {uint256 j=i*6; input[j]=a[i].X; input[j+1]=a[i].Y;
-            input[j+2]=b[i].X[0]; input[j+3]=b[i].X[1]; input[j+4]=b[i].Y[0]; input[j+5]=b[i].Y[1];}
-        uint256[1] memory out; bool ok;
-        assembly {ok:=staticcall(gas(),8,add(input,32),mul(mload(input),32),out,32)}
-        return ok && out[0]==1;
+    function _mul(bytes32[4] memory a, uint256 k) internal view returns (bytes32[4] memory) {
+        return _g1msm(abi.encode(a, k));
     }
-    function _generator2() internal pure returns(G2Point memory) {
-        return G2Point([uint256(11559732032986387107991004021392285783925812861821192530917403151452391805634),10857046999023057135944570762232829481370756359578518086990519993285655852781],
-            [uint256(4082367875863433681332203403145435568316851327593401208105741076214120093531),8495653923123431417604973247489272438418190587263600148770280649306958101930]);
+    function _msm(bytes32[4] memory a, uint256 k, bytes32[4] memory b, uint256 l) internal view returns (bytes32[4] memory) {
+        return _g1msm(abi.encode(a, k, b, l));
+    }
+    function _pair(bytes memory input) internal view returns (bool) {
+        (bool ok, bytes memory result) = address(0x0f).staticcall(input);
+        return ok && result.length == 32 && abi.decode(result, (uint256)) == 1;
+    }
+
+    // Standard BLS12-381 generators from EIP-2537.
+    function _generator() internal pure returns (bytes32[4] memory) {
+        return [
+            bytes32(hex"0000000000000000000000000000000017f1d3a73197d7942695638c4fa9ac0f"),
+            hex"c3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb",
+            hex"0000000000000000000000000000000008b3f481e3aaa0f1a09e30ed741d8ae4",
+            hex"fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1"
+        ];
+    }
+    function _negativeGenerator() internal pure returns (bytes32[4] memory g) {
+        g = _generator();
+        // Precomputed p - y(G1) for the release pairing.
+        g[2] = hex"00000000000000000000000000000000114d1d6855d545a8aa7d76c8cf2e21f2";
+        g[3] = hex"67816aef1db507c96655b9d5caac42364e6f38ba0ecb751bad54dcd6b939c2ca";
+    }
+    function _generator2() internal pure returns (bytes32[8] memory) {
+        return [
+            bytes32(hex"00000000000000000000000000000000024aa2b2f08f0a91260805272dc51051"),
+            hex"c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb8",
+            hex"0000000000000000000000000000000013e02b6052719f607dacd3a088274f65",
+            hex"596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e",
+            hex"000000000000000000000000000000000ce5d527727d6e118cc9cdc6da2e351a",
+            hex"adfd9baa8cbdd3a76d429a695160d12c923ac9cc3baca289e193548608b82801",
+            hex"000000000000000000000000000000000606c4a02ea734cc32acd2b02bc28b99",
+            hex"cb3e287e85a763af267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be"
+        ];
     }
 }

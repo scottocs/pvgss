@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"testing"
 )
 
@@ -14,7 +14,7 @@ func TestSSS(t *testing.T) {
 	threshold := 3 // threshold
 
 	// Generate a random secret
-	s, _ := rand.Int(rand.Reader, bn128.Order)
+	s, _ := rand.Int(rand.Reader, bls.Order)
 
 	shares, err := Share(s, n, threshold)
 	if err != nil {
@@ -40,8 +40,8 @@ func TestSSS(t *testing.T) {
 
 func TestGrpSSS(t *testing.T) {
 	// 1.Set the original secret value
-	s, _ := rand.Int(rand.Reader, bn128.Order)
-	S := new(bn128.G1).ScalarBaseMult(s)
+	s, _ := rand.Int(rand.Reader, bls.Order)
+	S := new(bls.G1).ScalarBaseMult(s)
 	fmt.Println("original secret = ", S)
 
 	// 2.Set threshold structure

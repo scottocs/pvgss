@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	bn "pvgss/bn128"
 	swap "pvgss/compile/contract/FairSwap"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/fairswap"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/ssspvgss"
@@ -245,7 +244,7 @@ func runOPStack(o opOptions) {
 	code, err := r.eth.CodeAt(r.ctx, r.address, nil)
 	must(err)
 	digest := sha256.Sum256(code)
-	meta := map[string]any{"protocol": "pvTLC", "network": "local OP Stack", "chain_id": r.chain.String(), "client": client, "rpc": o.endpoint, "created_utc": time.Now().UTC().Format(time.RFC3339), "policy": "2-of(B,t-of(W1,...,Wn))", "watchers": ns, "threshold_flag": o.threshold, "modes": modes, "repeats": o.repetitions, "checks": o.checks, "complaint_deadline_seconds": o.deadline, "runtime_sha256": fmt.Sprintf("%x", digest), "contract": r.address.Hex(), "session_isolation": "independent sessions, common deployment; exchanged tokens returned after each completed session to reproduce the original zero recipient balances; no snapshot or time-travel RPC", "fee_accounting": "native sender balance decrease, cross-checked against receipt execution fee and l1Fee; remainder is operator fee", "notes": "Actual local-devnet fees; not mainnet quotations. Deployment, key registration, approvals, balance restoration, and watcher incentives are excluded from lifecycle totals.", "receipts": r.op.fees}
+	meta := map[string]any{"protocol": "pvTLC", "curve": "BLS12-381", "network": "local OP Stack", "chain_id": r.chain.String(), "client": client, "rpc": o.endpoint, "created_utc": time.Now().UTC().Format(time.RFC3339), "policy": "2-of(B,t-of(W1,...,Wn))", "watchers": ns, "threshold_flag": o.threshold, "modes": modes, "repeats": o.repetitions, "checks": o.checks, "complaint_deadline_seconds": o.deadline, "runtime_sha256": fmt.Sprintf("%x", digest), "contract": r.address.Hex(), "session_isolation": "independent sessions, common deployment; exchanged tokens returned after each completed session to reproduce the original zero recipient balances; no snapshot or time-travel RPC", "fee_accounting": "native sender balance decrease, cross-checked against receipt execution fee and l1Fee; remainder is operator fee", "notes": "Actual local-devnet fees; not mainnet quotations. Deployment, key registration, approvals, balance restoration, and watcher incentives are excluded from lifecycle totals.", "receipts": r.op.fees}
 	if o.geth {
 		meta["network"] = "local Geth L1"
 		meta["compiler"] = "solc 0.8.25, via-ir, optimize-runs=1, evm=paris"
@@ -273,10 +272,10 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 	ctx, err := r.contract.PreviewContext(nil, r.addresses[0], nonce, terms)
 	must(err)
 	root := policy(n, t)
-	pk := append([]*bn.G1{r.pk[1]}, r.pk[2:n+2]...)
-	secret, err := rand.Int(rand.Reader, bn.Order)
+	pk := append([]*bls.G1{r.pk[1]}, r.pk[2:n+2]...)
+	secret, err := rand.Int(rand.Reader, bls.Order)
 	must(err)
-	witness := new(bn.G1).ScalarBaseMult(secret)
+	witness := new(bls.G1).ScalarBaseMult(secret)
 	proof, err := fairswap.Share(secret, root, pk, ctx, mode%2 == 1)
 	must(err)
 	if !fairswap.Verify(root, pk, proof, ctx, mode >= 2) {
@@ -285,7 +284,7 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 	encoded := sharing(proof)
 	if checks {
 		bad := encoded
-		bad.Tag = group2(new(bn.G2).ScalarBaseMult(big.NewInt(123)))
+		bad.Tag = group2(new(bls.G2).ScalarBaseMult(big.NewInt(123)))
 		reject(r.contract.Commit(r.rejectingAuth(0), nonce, terms, bad))
 		reject(r.contract.Commit(r.rejectingAuth(1), nonce, terms, encoded))
 	}
@@ -300,7 +299,7 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 	r.checkState(id, 1)
 	before := r.balances()
 	if checks {
-		reject(r.contract.Release(r.rejectingAuth(0), id, point(new(bn.G1).ScalarBaseMult(big.NewInt(123)))))
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(new(bls.G1).ScalarBaseMult(big.NewInt(123)))))
 		reject(r.contract.Refund(r.rejectingAuth(1), id))
 	}
 	if !recovery {
@@ -322,7 +321,7 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 		r.checkState(id, 2)
 		local, _, err := fairswap.Open(proof.C[0], r.sk[1], ctx, 0)
 		must(err)
-		shares, indices := []*bn.G1{local}, []int{0}
+		shares, indices := []*bls.G1{local}, []int{0}
 		var openings []*types.Transaction
 		for i := 0; i < t; i++ {
 			index, account := i+1, i+2
@@ -347,7 +346,7 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 			rows = append(rows, row{"", "watcher_open", r.wait(tx)})
 			ok, stored, err := r.contract.WatcherShare(nil, id, big.NewInt(int64(index)))
 			must(err)
-			if !ok || !bytes.Equal(decodePoint(stored).Marshal(), shares[index].Marshal()) {
+			if !ok || !decodePoint(stored).Equal(shares[index]) {
 				panic("accepted watcher share mismatch")
 			}
 			if checks {
@@ -358,7 +357,7 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 		}
 		recovered, err := lsss.GrpRecon(root, shares, indices)
 		must(err)
-		if !bytes.Equal(recovered.Marshal(), witness.Marshal()) || !fairswap.VerifyRelease(recovered, proof.Tag) {
+		if !recovered.Equal(witness) || !fairswap.VerifyRelease(recovered, proof.Tag) {
 			panic("recovered witness mismatch")
 		}
 		rows = append(rows, row{"", "release_recovered", r.tx(r.contract.Release(r.auth(1), id, point(recovered)))})

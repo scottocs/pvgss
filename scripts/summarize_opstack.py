@@ -13,7 +13,7 @@ from statistics import median
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input', type=Path, nargs='+', required=True)
-parser.add_argument('--out', type=Path, default=Path('results/fair_swap_l2'))
+parser.add_argument('--out', type=Path, default=Path('results/bls12-381/fair_swap_l2'))
 parser.add_argument('--eth-usd', type=Decimal, default=Decimal('1662'))
 parser.add_argument('--l1-gwei', type=Decimal, default=Decimal('0.122'))
 args = parser.parse_args()
@@ -23,7 +23,7 @@ baseline = {}
 baseline_files = []
 baseline_hashes = set()
 for file in ['fair_swap_summary.csv', 'fair_swap_majority_summary.csv']:
-    path = Path('results/fair_swap') / file
+    path = Path('results/bls12-381/fair_swap') / file
     baseline_files.append(path)
     metadata_path = path.with_name(path.name.replace('summary.csv', 'gas.json'))
     baseline_hashes.add(json.loads(metadata_path.read_text())['runtime_sha256'])

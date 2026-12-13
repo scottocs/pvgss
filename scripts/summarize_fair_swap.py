@@ -10,12 +10,12 @@ from pathlib import Path
 from statistics import median
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--input', type=Path, default=Path('results/fair_swap/fair_swap_gas.csv'))
-parser.add_argument('--summary', type=Path, default=Path('results/fair_swap/fair_swap_summary.csv'))
+parser.add_argument('--input', type=Path, default=Path('results/bls12-381/fair_swap/fair_swap_gas.csv'))
+parser.add_argument('--summary', type=Path, default=Path('results/bls12-381/fair_swap/fair_swap_summary.csv'))
 parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'), help='manuscript to update')
 parser.add_argument('--summary-only', action='store_true', help='write CSV medians without updating the manuscript')
 parser.add_argument('--baseline', type=Path, help='t=1 summary for the watcher-threshold comparison')
-parser.add_argument('--comparison', type=Path, default=Path('results/fair_swap/fair_swap_threshold_comparison.csv'))
+parser.add_argument('--comparison', type=Path, default=Path('results/bls12-381/fair_swap/fair_swap_threshold_comparison.csv'))
 args = parser.parse_args()
 runs = defaultdict(dict)
 with args.input.open(newline='') as f:

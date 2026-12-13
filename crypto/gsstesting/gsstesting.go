@@ -8,7 +8,7 @@ import (
 	"math/big"
 	"sync"
 
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/node"
 	"pvgss/crypto/transcript"
 )
@@ -211,14 +211,14 @@ func rscodeVerify(shares []*big.Int, k int, seed, path []byte) bool {
 	fCoeffs := make([]*big.Int, degF+1)
 	for i := 0; i <= degF; i++ {
 		h := sha256.New()
-		_, _ = h.Write([]byte("PVGSS-DUAL-NODE-v1"))
+		_, _ = h.Write([]byte("PVGSS-DUAL-NODE-BLS12-381-v1"))
 		_, _ = h.Write(seed)
 		_, _ = h.Write(path)
 		var coefficientIndex [4]byte
 		binary.BigEndian.PutUint32(coefficientIndex[:], uint32(i))
 		_, _ = h.Write(coefficientIndex[:])
 		fCoeffs[i] = new(big.Int).SetBytes(h.Sum(nil))
-		fCoeffs[i].Mod(fCoeffs[i], bn128.Order)
+		fCoeffs[i].Mod(fCoeffs[i], bls.Order)
 	}
 
 	weights, err := dualBarycentricWeights(n)
@@ -231,13 +231,13 @@ func rscodeVerify(shares []*big.Int, k int, seed, path []byte) bool {
 	innerProduct := big.NewInt(0)
 	for i := 0; i < n; i++ {
 		x_i := big.NewInt(int64(i + 1))
-		fVal := evaluatePolynomial(fCoeffs, x_i, bn128.Order)
+		fVal := evaluatePolynomial(fCoeffs, x_i, bls.Order)
 		term := new(big.Int).Mul(weights[i], fVal)
-		term.Mod(term, bn128.Order)
+		term.Mod(term, bls.Order)
 		term.Mul(term, shares[i])
-		term.Mod(term, bn128.Order)
+		term.Mod(term, bls.Order)
 		innerProduct.Add(innerProduct, term)
-		innerProduct.Mod(innerProduct, bn128.Order)
+		innerProduct.Mod(innerProduct, bls.Order)
 	}
 	if innerProduct.Cmp(big.NewInt(0)) != 0 {
 		return false
@@ -254,9 +254,9 @@ func interpolateAt(sharesVals []*big.Int, target int) (*big.Int, error) {
 	value := big.NewInt(0)
 	for i := range sharesVals {
 		term := new(big.Int).Mul(coefficients[i], sharesVals[i])
-		term.Mod(term, bn128.Order)
+		term.Mod(term, bls.Order)
 		value.Add(value, term)
-		value.Mod(value, bn128.Order)
+		value.Mod(value, bls.Order)
 	}
 	return value, nil
 }
@@ -281,16 +281,16 @@ func lagrangeCoefficients(k, target int) ([]*big.Int, error) {
 			}
 			xj := big.NewInt(int64(j))
 			num.Mul(num, new(big.Int).Sub(x, xj))
-			num.Mod(num, bn128.Order)
+			num.Mod(num, bls.Order)
 			den.Mul(den, new(big.Int).Sub(xi, xj))
-			den.Mod(den, bn128.Order)
+			den.Mod(den, bls.Order)
 		}
-		denInv := new(big.Int).ModInverse(den, bn128.Order)
+		denInv := new(big.Int).ModInverse(den, bls.Order)
 		if denInv == nil {
 			return nil, fmt.Errorf("modular inverse failed")
 		}
 		coefficients[i-1] = new(big.Int).Mul(num, denInv)
-		coefficients[i-1].Mod(coefficients[i-1], bn128.Order)
+		coefficients[i-1].Mod(coefficients[i-1], bls.Order)
 	}
 	lagrangeCache.Store(key, cloneBigIntSlice(coefficients))
 	return coefficients, nil
@@ -310,9 +310,9 @@ func dualBarycentricWeights(n int) ([]*big.Int, error) {
 			}
 			xj := big.NewInt(int64(j))
 			den.Mul(den, new(big.Int).Sub(xi, xj))
-			den.Mod(den, bn128.Order)
+			den.Mod(den, bls.Order)
 		}
-		denInv := new(big.Int).ModInverse(den, bn128.Order)
+		denInv := new(big.Int).ModInverse(den, bls.Order)
 		if denInv == nil {
 			return nil, fmt.Errorf("modular inverse failed")
 		}

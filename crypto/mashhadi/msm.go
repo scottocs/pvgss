@@ -2,15 +2,15 @@ package mashhadi
 
 import (
 	"math/big"
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 )
 
 // multiExp is a variable-time, public-scalar Pippenger MSM using the same G1
 // backend as PVGSS. Zero/one coefficients are handled without scalar multiplies.
 // No secret scalar is processed here: all coefficients are the public MSP rows.
-func multiExp(points []*bn.G1, coefficients []*big.Int) *bn.G1 {
-	out := new(bn.G1).ScalarBaseMult(big.NewInt(0))
-	var bases []*bn.G1
+func multiExp(points []*bls.G1, coefficients []*big.Int) *bls.G1 {
+	out := new(bls.G1).ScalarBaseMult(big.NewInt(0))
+	var bases []*bls.G1
 	var scalars [][32]byte
 	maxBits := 0
 	for i, c := range coefficients {
@@ -33,7 +33,7 @@ func multiExp(points []*bn.G1, coefficients []*big.Int) *bn.G1 {
 		return out
 	}
 	if len(bases) == 1 {
-		return out.Add(out, new(bn.G1).ScalarMult(bases[0], new(big.Int).SetBytes(scalars[0][:])))
+		return out.Add(out, new(bls.G1).ScalarMult(bases[0], new(big.Int).SetBytes(scalars[0][:])))
 	}
 	width := 4
 	if len(bases) >= 64 {
@@ -41,8 +41,8 @@ func multiExp(points []*bn.G1, coefficients []*big.Int) *bn.G1 {
 	}
 	windows := (maxBits + width - 1) / width
 	mask := (1 << width) - 1
-	acc := new(bn.G1).ScalarBaseMult(big.NewInt(0))
-	buckets := make([]*bn.G1, 1<<width)
+	acc := new(bls.G1).ScalarBaseMult(big.NewInt(0))
+	buckets := make([]*bls.G1, 1<<width)
 	for window := windows - 1; window >= 0; window-- {
 		if window != windows-1 {
 			for j := 0; j < width; j++ {
@@ -65,16 +65,16 @@ func multiExp(points []*bn.G1, coefficients []*big.Int) *bn.G1 {
 				continue
 			}
 			if buckets[digit] == nil {
-				buckets[digit] = new(bn.G1).Set(bases[i])
+				buckets[digit] = new(bls.G1).Set(bases[i])
 			} else {
 				buckets[digit].Add(buckets[digit], bases[i])
 			}
 		}
-		var running *bn.G1
+		var running *bls.G1
 		for j := len(buckets) - 1; j > 0; j-- {
 			if buckets[j] != nil {
 				if running == nil {
-					running = new(bn.G1).Set(buckets[j])
+					running = new(bls.G1).Set(buckets[j])
 				} else {
 					running.Add(running, buckets[j])
 				}

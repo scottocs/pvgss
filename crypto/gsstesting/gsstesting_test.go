@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/node"
 	"pvgss/crypto/ssspvgss/gss"
@@ -15,7 +15,7 @@ import (
 func TestGSSTesting(t *testing.T) {
 	n := int64(500)
 
-	secret, _ := rand.Int(rand.Reader, bn128.Order)
+	secret, _ := rand.Int(rand.Reader, bls.Order)
 	//	Construct the Access Tree
 	root := node.NewNode(false, 3, 3, big.NewInt(int64(0)))
 	P_1 := node.NewNode(false, 3, 2, big.NewInt(int64(1)))

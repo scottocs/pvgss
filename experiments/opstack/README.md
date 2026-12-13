@@ -1,7 +1,9 @@
 # Local OP Stack evaluation
 
-The contract bytecode and recovery policy are unchanged. Both settlement paths
-run as independent sessions, with real block timestamps and funded accounts.
+Use the same BLS12-381 contract as on L1. The supplied L2 configuration
+enables [Isthmus BLS precompiles](https://specs.optimism.io/protocol/isthmus/exec-engine.html#bls-precompiles)
+at genesis. Both settlement paths run as independent sessions with funded accounts.
+Generate both L1 summaries first so the comparison uses matching bytecode.
 
 Start Docker and install [Kurtosis](https://docs.kurtosis.com/install/), then:
 
@@ -23,12 +25,12 @@ go run ./experiments/opstack \
   -wallets /tmp/pvtlc-op-deployer-configs/wallets.json \
   -rollup /tmp/pvtlc-op-deployer-configs/rollup-2151908.json
 go run ./cmd/fairswapgas -opstack -rpc "$PVGSS_L2_RPC" \
-  -n 1,28 -t 1 -repeat 3 -out results/fair_swap_l2/opstack_gas.csv
+  -n 1,28 -t 1 -repeat 3 -out results/bls12-381/fair_swap_l2/opstack_gas.csv
 go run ./cmd/fairswapgas -opstack -rpc "$PVGSS_L2_RPC" \
-  -n 28 -t 0 -repeat 3 -out results/fair_swap_l2/opstack_majority_gas.csv
+  -n 28 -t 0 -repeat 3 -out results/bls12-381/fair_swap_l2/opstack_majority_gas.csv
 python3 scripts/summarize_opstack.py --input \
-  results/fair_swap_l2/opstack_gas.csv \
-  results/fair_swap_l2/opstack_majority_gas.csv
+  results/bls12-381/fair_swap_l2/opstack_gas.csv \
+  results/bls12-381/fair_swap_l2/opstack_majority_gas.csv
 ```
 
 Modes `0,2` select Shamir Exact and Dual. Use `-op-modes 0,1,2,3` for all four

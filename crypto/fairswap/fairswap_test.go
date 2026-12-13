@@ -2,7 +2,7 @@ package fairswap
 
 import (
 	"math/big"
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/node"
 	"pvgss/crypto/ssspvgss"
@@ -17,7 +17,7 @@ func TestJointRootAndRecovery(t *testing.T) {
 		watchers.Children = append(watchers.Children, node.NewNode(true, 0, 1, big.NewInt(int64(i+1))))
 	}
 	sk := make([]*big.Int, 4)
-	pk := make([]*bn.G1, 4)
+	pk := make([]*bls.G1, 4)
 	for i := range sk {
 		sk[i], pk[i] = ssspvgss.PVGSSSetup()
 	}
@@ -36,12 +36,12 @@ func TestJointRootAndRecovery(t *testing.T) {
 				t.Fatal("cross-session replay accepted")
 			}
 		}
-		secret := new(bn.G1).ScalarBaseMult(big.NewInt(42))
-		if !VerifyRelease(secret, p.Tag) || VerifyRelease(new(bn.G1).ScalarBaseMult(big.NewInt(43)), p.Tag) {
+		secret := new(bls.G1).ScalarBaseMult(big.NewInt(42))
+		if !VerifyRelease(secret, p.Tag) || VerifyRelease(new(bls.G1).ScalarBaseMult(big.NewInt(43)), p.Tag) {
 			t.Fatal("release verification")
 		}
 		indices := []int{0, 1, 2}
-		shares := make([]*bn.G1, len(indices))
+		shares := make([]*bls.G1, len(indices))
 		for j, i := range indices {
 			var openingErr error
 			shares[j], _, openingErr = Open(p.C[i], sk[i], ctx, i)
@@ -60,13 +60,13 @@ func TestJointRootAndRecovery(t *testing.T) {
 			t.Fatal("watchers alone authorized")
 		}
 		tag := p.Tag
-		p.Tag = new(bn.G2).ScalarBaseMult(big.NewInt(43))
+		p.Tag = new(bls.G2).ScalarBaseMult(big.NewInt(43))
 		if Verify(root, pk, p, ctx, false) {
 			t.Fatal("unbound tag accepted")
 		}
 		p.Tag = tag
 		original := p.Responses[3]
-		p.Responses[3] = new(big.Int).Mod(new(big.Int).Add(original, big.NewInt(1)), bn.Order)
+		p.Responses[3] = new(big.Int).Mod(new(big.Int).Add(original, big.NewInt(1)), bls.Order)
 		if Verify(root, pk, p, ctx, false) || Verify(root, pk, p, ctx, true) {
 			t.Fatal("inconsistent leaf accepted")
 		}

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/dleq"
 	lssspvgss "pvgss/crypto/lssspvgss"
 	"pvgss/crypto/node"
@@ -22,8 +22,8 @@ import (
 var (
 	compareMashhadi bool
 	sinkBool        bool
-	sinkG1          *bn128.G1
-	sinkG1s         []*bn128.G1
+	sinkG1          *bls.G1
+	sinkG1s         []*bls.G1
 	sinkProof       any
 )
 
@@ -38,7 +38,7 @@ type benchCase struct {
 func main() {
 	testing.Init()
 	flag.BoolVar(&compareMashhadi, "compare-mashhadi", false, "include the Type-3 port of Mashhadi under a common Q2 policy")
-	outPath := flag.String("out", "results/pvgss/bench_pvgss_comparison.csv", "CSV output path")
+	outPath := flag.String("out", "results/bls12-381/pvgss/bench_pvgss_comparison.csv", "CSV output path")
 	nValues := flag.String("n", "4,8,16,32,64,128,256,512", "comma-separated watcher counts")
 	repeats := flag.Int("repeat", 3, "benchmark repeats per data point")
 	figures := flag.String("figures", "3,4,5,6", "comma-separated figure ids to run")
@@ -63,7 +63,7 @@ func main() {
 
 	w := csv.NewWriter(f)
 	defer w.Flush()
-	must(w.Write([]string{"figure", "scheme", "n", "operation", "run", "iterations", "ns_per_op", "ms_per_op", "allocs_per_op", "t"}))
+	must(w.Write([]string{"figure", "scheme", "n", "operation", "run", "iterations", "ns_per_op", "ms_per_op", "allocs_per_op", "t", "curve"}))
 
 	for _, n := range ns {
 		fmt.Printf("Preparing n=%d, t=%d\n", n, benchmarkThreshold(n))
@@ -93,6 +93,7 @@ func main() {
 					strconv.FormatFloat(float64(res.NsPerOp())/1e6, 'f', 6, 64),
 					strconv.FormatInt(res.AllocsPerOp(), 10),
 					strconv.Itoa(benchmarkThreshold(bc.n)),
+					"BLS12-381",
 				}))
 				w.Flush()
 				must(w.Error())
@@ -243,7 +244,7 @@ func makeLSSSKeyVrfBench(n int) benchCase {
 	sk, pk := lsssKeys(n + 2)
 	c, _, err := lssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	decShares := make([]*bn128.G1, len(c))
+	decShares := make([]*bls.G1, len(c))
 	proofs := make([]*dleq.DLEQProof, len(c))
 	for i := range c {
 		decShares[i], proofs[i], err = lssspvgss.PVGSSPreRecon(c[i], sk[i])
@@ -268,7 +269,7 @@ func makeSSSKeyVrfBench(n int) benchCase {
 	sk, pk := sssKeys(n + 2)
 	c, _, err := ssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	decShares := make([]*bn128.G1, len(c))
+	decShares := make([]*bls.G1, len(c))
 	proofs := make([]*dleq.DLEQProof, len(c))
 	for i := range c {
 		decShares[i], proofs[i], err = ssspvgss.PVGSSPreRecon(c[i], sk[i])
@@ -294,7 +295,7 @@ func makeLSSSReconBench(n int) benchCase {
 	sk, pk := lsssKeys(n + 2)
 	c, _, err := lssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	q := make([]*bn128.G1, 1+t)
+	q := make([]*bls.G1, 1+t)
 	indices := make([]int, 1+t)
 	q[0], _, err = lssspvgss.PVGSSPreRecon(c[0], sk[0])
 	must(err)
@@ -329,7 +330,7 @@ func makeSSSReconBench(n int) benchCase {
 	sk, pk := sssKeys(n + 2)
 	c, _, err := ssspvgss.PVGSSShare(randomScalar(), root, pk)
 	must(err)
-	q := make([]*bn128.G1, 1+t)
+	q := make([]*bls.G1, 1+t)
 	q[0], _, err = ssspvgss.PVGSSPreRecon(c[0], sk[0])
 	must(err)
 	for i := 0; i < t; i++ {
@@ -349,18 +350,18 @@ func makeSSSReconBench(n int) benchCase {
 	}}
 }
 
-func lsssKeys(num int) ([]*big.Int, []*bn128.G1) {
+func lsssKeys(num int) ([]*big.Int, []*bls.G1) {
 	sk := make([]*big.Int, num)
-	pk := make([]*bn128.G1, num)
+	pk := make([]*bls.G1, num)
 	for i := 0; i < num; i++ {
 		sk[i], pk[i] = lssspvgss.PVGSSSetup()
 	}
 	return sk, pk
 }
 
-func sssKeys(num int) ([]*big.Int, []*bn128.G1) {
+func sssKeys(num int) ([]*big.Int, []*bls.G1) {
 	sk := make([]*big.Int, num)
-	pk := make([]*bn128.G1, num)
+	pk := make([]*bls.G1, num)
 	for i := 0; i < num; i++ {
 		sk[i], pk[i] = ssspvgss.PVGSSSetup()
 	}
@@ -381,7 +382,7 @@ func dexAccessTree(n, t int) (*node.Node, *node.Node, *node.Node) {
 }
 
 func randomScalar() *big.Int {
-	s, err := rand.Int(rand.Reader, bn128.Order)
+	s, err := rand.Int(rand.Reader, bls.Order)
 	must(err)
 	return s
 }

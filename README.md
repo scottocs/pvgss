@@ -19,7 +19,7 @@ a Mashhadi comparison, and Solidity experiments on Geth L1 and OP Stack L2.
 ## File description
 
 * `crypto/`: PVGSS, sharing-consistency tests, Mashhadi PVSS, and pvTLC proofs.
-* `bn128/`: EVM-compatible group arithmetic with its upstream license.
+* `crypto/bls12381/`: group arithmetic, pairings and EIP-2537 encoding.
 * `main.go`: self-contained PVGSS sharing and reconstruction example.
 * `compile/`: Solidity contracts and binding-generation script.
 * `cmd/`: off-chain benchmarks, pvTLC gas measurements, and testnet deployment.
@@ -38,22 +38,19 @@ Run commands from the repository root.
    npm ci --prefix compile
    ```
 
-2. Start the [Geth L1 dev chain](experiments/geth/README.md).
-   For L2 measurements, use the [OP Stack setup](experiments/opstack/README.md).
-
-3. Compile contracts and generate Go bindings:
+2. Compile contracts and generate Go bindings:
 
    ```bash
    bash compile/compile.sh
    ```
 
-4. Run tests:
+3. Run tests, including FairSwap on Geth's in-memory Prague EVM:
 
    ```bash
    go test ./...
    ```
 
-5. Reproduce the off-chain comparison in Figures 3–6:
+4. Run the BLS12-381 comparison for Figures 3–6:
 
    ```bash
    go run ./cmd/pvgssbench -compare-mashhadi -repeat 3
@@ -61,23 +58,26 @@ Run commands from the repository root.
    ```
 
    All schemes use `2-of(A,B,t-of(W1,...,Wn))`, with `t=floor((n+1)/2)`.
-   Results are in `results/pvgss/`. The sharing benchmark includes proof
+   Results are in `results/bls12-381/pvgss/`. The sharing benchmark includes proof
    generation and matrix construction; verification reuses public-policy caches.
 
-6. Reproduce the L1 pvTLC measurements:
+5. For gas measurements, start the [Geth L1 dev chain](experiments/geth/README.md).
+   For L2 measurements, use the [OP Stack setup](experiments/opstack/README.md).
+
+6. Measure L1 pvTLC gas:
 
    ```bash
    go run ./cmd/fairswapgas -geth -rpc http://127.0.0.1:18545 -repeat 3
    python3 scripts/summarize_fair_swap.py --summary-only
    go run ./cmd/fairswapgas -geth -rpc http://127.0.0.1:18545 -t 0 -repeat 3 \
-     -out results/fair_swap/fair_swap_majority_gas.csv
+     -out results/bls12-381/fair_swap/fair_swap_majority_gas.csv
    python3 scripts/summarize_fair_swap.py --summary-only \
-     --input results/fair_swap/fair_swap_majority_gas.csv \
-     --summary results/fair_swap/fair_swap_majority_summary.csv \
-     --baseline results/fair_swap/fair_swap_summary.csv
+     --input results/bls12-381/fair_swap/fair_swap_majority_gas.csv \
+     --summary results/bls12-381/fair_swap/fair_swap_majority_summary.csv \
+     --baseline results/bls12-381/fair_swap/fair_swap_summary.csv
    ```
 
-   L1 and L2 results are separate in `results/fair_swap/` and `results/fair_swap_l2/`.
+   L1 and L2 results are separate in `results/bls12-381/fair_swap/` and `results/bls12-381/fair_swap_l2/`.
    Raw receipts accompany the CSV files. Summarizers work without the manuscript
    using `--summary-only`; local manuscript updates preserve inline plot layouts.
 

@@ -4,13 +4,13 @@ import (
 	"math/big"
 	"testing"
 
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/mashhadi"
 	"pvgss/crypto/node"
 	"pvgss/crypto/ssspvgss"
 )
 
-var sinkGT *bn.GT
+var sinkGT *bls.GT
 
 // All schemes use the same public reconstruction coefficients for A and the
 // first t watchers. For this tree the coefficients can be computed locally,
@@ -38,7 +38,7 @@ func makeMashhadiBenches(n int) []benchCase {
 	if !mashhadi.VerifyDistribution(p, d) {
 		panic("Mashhadi distribution rejected")
 	}
-	opened := make([]*bn.G2, len(sk))
+	opened := make([]*bls.G2, len(sk))
 	for i := range sk {
 		opened[i], err = mashhadi.Open(d.Y[i], sk[i])
 		must(err)
@@ -46,7 +46,7 @@ func makeMashhadiBenches(n int) []benchCase {
 			panic("Mashhadi opening rejected")
 		}
 	}
-	q := append([]*bn.G2{opened[0]}, opened[2:t+2]...)
+	q := append([]*bls.G2{opened[0]}, opened[2:t+2]...)
 	weights := recoveryWeights(t)
 	got, err := mashhadi.ReconstructWithWeights(p, q, weights)
 	must(err)

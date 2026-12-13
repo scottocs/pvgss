@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -20,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	bn "pvgss/bn128"
 	swap "pvgss/compile/contract/FairSwap"
 	ethToken "pvgss/compile/contract/PVETH"
 	usdToken "pvgss/compile/contract/PVUSDT"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/fairswap"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/node"
@@ -46,7 +45,7 @@ type runner struct {
 	signing   []*ecdsa.PrivateKey
 	addresses []common.Address
 	sk        []*big.Int
-	pk        []*bn.G1
+	pk        []*bls.G1
 	contract  *swap.FairSwap
 	address   common.Address
 	tokenA    *ethToken.PVETH
@@ -63,7 +62,7 @@ type row struct {
 
 func main() {
 	endpoint := flag.String("rpc", "http://127.0.0.1:8545", "loopback development-chain RPC")
-	output := flag.String("out", "results/fair_swap/fair_swap_gas.csv", "application-only raw CSV")
+	output := flag.String("out", "results/bls12-381/fair_swap/fair_swap_gas.csv", "application-only raw CSV")
 	counts := flag.String("n", "1,4,7,10,13,16,19,22,25,28", "watcher counts")
 	repetitions := flag.Int("repeat", 3, "independent sessions per point")
 	threshold := flag.Int("t", 1, "recovery threshold (0: majority)")
@@ -82,8 +81,8 @@ func main() {
 		return
 	}
 	if *opstack {
-		if *output == "results/fair_swap/fair_swap_gas.csv" {
-			*output = "results/fair_swap_l2/opstack_gas.csv"
+		if *output == "results/bls12-381/fair_swap/fair_swap_gas.csv" {
+			*output = "results/bls12-381/fair_swap_l2/opstack_gas.csv"
 		}
 		runOPStack(opOptions{endpoint: *endpoint, output: *output, counts: *counts, modes: *opModes, chainID: *opChain, threshold: *threshold, repetitions: *repetitions, deadline: *opDeadline, checks: *checks})
 		return
@@ -139,7 +138,7 @@ func main() {
 	runtimeCode, err := r.eth.CodeAt(r.ctx, r.address, nil)
 	must(err)
 	digest := sha256.Sum256(runtimeCode)
-	metadata := map[string]any{"protocol": "pvTLC", "policy": "2-of(B,t-of(W1,...,Wn))", "leaf_order": "B,W1,...,Wn", "context_cached": true, "sharings_per_session": 1, "optimistic_transactions": 3, "leaves": "n+1", "created_utc": time.Now().UTC().Format(time.RFC3339), "rpc": *endpoint, "chain_id": r.chain.String(), "client": client, "go": runtime.Version(), "watchers": ns, "threshold_flag": *threshold, "repeats": *repetitions, "checks": *checks, "contract": r.address.Hex(), "runtime_bytes": len(runtimeCode), "runtime_sha256": fmt.Sprintf("%x", digest), "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris", "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded."}
+	metadata := map[string]any{"protocol": "pvTLC", "curve": "BLS12-381", "policy": "2-of(B,t-of(W1,...,Wn))", "leaf_order": "B,W1,...,Wn", "context_cached": true, "sharings_per_session": 1, "optimistic_transactions": 3, "leaves": "n+1", "created_utc": time.Now().UTC().Format(time.RFC3339), "rpc": *endpoint, "chain_id": r.chain.String(), "client": client, "go": runtime.Version(), "watchers": ns, "threshold_flag": *threshold, "repeats": *repetitions, "checks": *checks, "contract": r.address.Hex(), "runtime_bytes": len(runtimeCode), "runtime_sha256": fmt.Sprintf("%x", digest), "compiler": "solc 0.8.25, via-ir, optimize-runs=1, evm=paris", "notes": "Local-chain receipt gas. Watcher incentives and penalties are excluded."}
 	data, err := json.MarshalIndent(metadata, "", "  ")
 	must(err)
 	must(os.WriteFile(strings.TrimSuffix(*output, ".csv")+".json", append(data, '\n'), 0644))
@@ -329,10 +328,10 @@ func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
 	ctx, err := r.contract.PreviewContext(nil, r.addresses[0], nonce, terms)
 	must(err)
 	root := policy(n, t)
-	pk := append([]*bn.G1{r.pk[1]}, r.pk[2:n+2]...)
-	secret, err := rand.Int(rand.Reader, bn.Order)
+	pk := append([]*bls.G1{r.pk[1]}, r.pk[2:n+2]...)
+	secret, err := rand.Int(rand.Reader, bls.Order)
 	must(err)
-	witness := new(bn.G1).ScalarBaseMult(secret)
+	witness := new(bls.G1).ScalarBaseMult(secret)
 	proof, err := fairswap.Share(secret, root, pk, ctx, mode%2 == 1)
 	must(err)
 	if !fairswap.Verify(root, pk, proof, ctx, mode >= 2) {
@@ -341,7 +340,7 @@ func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
 	encoded := sharing(proof)
 	if checks {
 		bad := encoded
-		bad.Tag = group2(new(bn.G2).ScalarBaseMult(big.NewInt(123)))
+		bad.Tag = group2(new(bls.G2).ScalarBaseMult(big.NewInt(123)))
 		reject(r.contract.Commit(r.rejectingAuth(0), nonce, terms, bad))
 		// The complete proof must be bound to the initiator and session nonce.
 		reject(r.contract.Commit(r.rejectingAuth(1), nonce, terms, encoded))
@@ -378,7 +377,7 @@ func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
 	before := r.balances()
 	active := r.snapshot()
 	if checks {
-		reject(r.contract.Release(r.rejectingAuth(0), id, point(new(bn.G1).ScalarBaseMult(big.NewInt(123)))))
+		reject(r.contract.Release(r.rejectingAuth(0), id, point(new(bls.G1).ScalarBaseMult(big.NewInt(123)))))
 		reject(r.contract.Refund(r.rejectingAuth(0), id))
 		reject(r.contract.Cancel(r.rejectingAuth(0), id))
 		reject(r.contract.Lock(r.rejectingAuth(1), id))
@@ -418,7 +417,7 @@ func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
 		r.restore(recovery)
 		recovery = r.snapshot()
 	}
-	recoveredShares := []*bn.G1{local}
+	recoveredShares := []*bls.G1{local}
 	indices := []int{0}
 	for i := 0; i < t; i++ {
 		index, account := i+1, i+2
@@ -450,7 +449,7 @@ func (r *runner) runCase(n, t int, mode uint8, checks bool) (*big.Int, []row) {
 	}
 	recovered, err := lsss.GrpRecon(root, recoveredShares, indices)
 	must(err)
-	if !bytes.Equal(recovered.Marshal(), witness.Marshal()) || !fairswap.VerifyRelease(recovered, proof.Tag) {
+	if !recovered.Equal(witness) || !fairswap.VerifyRelease(recovered, proof.Tag) {
 		panic("recovered root mismatch")
 	}
 	rows = append(rows, row{"recovery", "release_recovered", r.tx(r.contract.Release(r.auth(1), id, point(recovered)))})
@@ -477,13 +476,19 @@ func policy(n, t int) *node.Node {
 	}
 	return root
 }
-func point(p *bn.G1) swap.FairSwapG1Point {
+func point(p *bls.G1) (words [4][32]byte) {
 	data := p.Marshal()
-	return swap.FairSwapG1Point{X: new(big.Int).SetBytes(data[:32]), Y: new(big.Int).SetBytes(data[32:])}
+	for i := range words {
+		words[i] = [32]byte(data[32*i:])
+	}
+	return words
 }
-func group2(p *bn.G2) swap.FairSwapG2Point {
-	d := p.Marshal()
-	return swap.FairSwapG2Point{X: [2]*big.Int{new(big.Int).SetBytes(d[:32]), new(big.Int).SetBytes(d[32:64])}, Y: [2]*big.Int{new(big.Int).SetBytes(d[64:96]), new(big.Int).SetBytes(d[96:])}}
+func group2(p *bls.G2) (words [8][32]byte) {
+	data := p.Marshal()
+	for i := range words {
+		words[i] = [32]byte(data[32*i:])
+	}
+	return words
 }
 func sharing(p *fairswap.Sharing) swap.FairSwapSharing {
 	v := swap.FairSwapSharing{Tag: group2(p.Tag), TagCommit: group2(p.TagCommit), Shat: p.Shat, Responses: p.Responses}
@@ -493,11 +498,13 @@ func sharing(p *fairswap.Sharing) swap.FairSwapSharing {
 	}
 	return v
 }
-func decodePoint(p swap.FairSwapG1Point) *bn.G1 {
-	data := append(p.X.FillBytes(make([]byte, 32)), p.Y.FillBytes(make([]byte, 32))...)
-	v := new(bn.G1)
-	_, err := v.Unmarshal(data)
-	must(err)
+func decodePoint(p [4][32]byte) *bls.G1 {
+	var data [128]byte
+	for i := range p {
+		copy(data[32*i:], p[i][:])
+	}
+	v := new(bls.G1)
+	must(v.Unmarshal(data[:]))
 	return v
 }
 func must(err error) {

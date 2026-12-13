@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/node"
 	"pvgss/crypto/ssspvgss/sss"
 )
@@ -85,8 +85,8 @@ func reconRecursive(AA *node.Node, Q []*big.Int, offset int) (*big.Int, int, err
 	return recovered, totalConsumed, nil
 }
 
-func GrpGSSShare(Secret *bn128.G1, AA *node.Node) ([]*bn128.G1, error) {
-	var S []*bn128.G1
+func GrpGSSShare(Secret *bls.G1, AA *node.Node) ([]*bls.G1, error) {
+	var S []*bls.G1
 	if AA.IsLeaf {
 		// If it is a leaf node, the secret is added to the result
 		S = append(S, Secret)
@@ -121,7 +121,7 @@ func getLeafCount(n *node.Node) int {
 	return count
 }
 
-func GrpGSSRecon(AA *node.Node, Q []*bn128.G1) (*bn128.G1, *big.Int, error) {
+func GrpGSSRecon(AA *node.Node, Q []*bls.G1) (*bls.G1, *big.Int, error) {
 	if AA == nil {
 		return nil, nil, errors.New("AA is empty")
 	}
@@ -133,7 +133,7 @@ func GrpGSSRecon(AA *node.Node, Q []*bn128.G1) (*bn128.G1, *big.Int, error) {
 		return Q[0], AA.Idx, nil
 	}
 
-	childShares := make([]*bn128.G1, 0, AA.T)
+	childShares := make([]*bls.G1, 0, AA.T)
 	childIdx := make([]*big.Int, 0, AA.T)
 
 	currentOffset := 0
@@ -195,7 +195,7 @@ func prepareGrpReconWeights(AA *node.Node, parentWeight *big.Int) ([]*big.Int, e
 	weights := make([]*big.Int, 0)
 	for i := 0; i < AA.T; i++ {
 		childWeight := new(big.Int).Mul(parentWeight, lambdas[i])
-		childWeight.Mod(childWeight, bn128.Order)
+		childWeight.Mod(childWeight, bls.Order)
 		childWeights, err := prepareGrpReconWeights(AA.Children[i], childWeight)
 		if err != nil {
 			return nil, err
@@ -205,13 +205,13 @@ func prepareGrpReconWeights(AA *node.Node, parentWeight *big.Int) ([]*big.Int, e
 	return weights, nil
 }
 
-func GrpGSSReconWithWeights(Q []*bn128.G1, weights []*big.Int) (*bn128.G1, error) {
+func GrpGSSReconWithWeights(Q []*bls.G1, weights []*big.Int) (*bls.G1, error) {
 	if len(Q) != len(weights) {
 		return nil, fmt.Errorf("reconstruction weight length mismatch: got %d, want %d", len(weights), len(Q))
 	}
-	secret := new(bn128.G1).ScalarBaseMult(big.NewInt(0))
+	secret := new(bls.G1).ScalarBaseMult(big.NewInt(0))
 	for i := range Q {
-		term := new(bn128.G1).ScalarMult(Q[i], weights[i])
+		term := new(bls.G1).ScalarMult(Q[i], weights[i])
 		secret.Add(secret, term)
 	}
 	return secret, nil

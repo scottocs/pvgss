@@ -4,7 +4,7 @@ import (
 	"math/big"
 	"testing"
 
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/lssspvgss/lsss"
 )
 
@@ -23,7 +23,7 @@ func TestRecoveryWeightsSatisfyMSP(t *testing.T) {
 					}
 					sum.Add(sum, new(big.Int).Mul(w, matrix[row][col]))
 				}
-				sum.Mod(sum, bn.Order)
+				sum.Mod(sum, bls.Order)
 				want := int64(0)
 				if col == 0 {
 					want = 1

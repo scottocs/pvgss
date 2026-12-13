@@ -8,12 +8,12 @@ import (
 
 	"testing"
 
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/node"
 )
 
 func TestGSS(t *testing.T) {
-	secret, _ := rand.Int(rand.Reader, bn128.Order)
+	secret, _ := rand.Int(rand.Reader, bls.Order)
 
 	//Access Policy 1
 	nx := 5
@@ -106,8 +106,8 @@ func TestGSS(t *testing.T) {
 
 func TestGrpGSS(t *testing.T) {
 
-	secret, _ := rand.Int(rand.Reader, bn128.Order)
-	Secret := new(bn128.G1).ScalarBaseMult(secret)
+	secret, _ := rand.Int(rand.Reader, bls.Order)
+	Secret := new(bls.G1).ScalarBaseMult(secret)
 
 	//Access Policy 1
 	nx := 5
@@ -168,7 +168,7 @@ func TestGrpGSS(t *testing.T) {
 	if len(shares2) != GetLen(root1) {
 		t.Errorf("Shares length mismatch: expected %d, got %d", GetLen(root2), len(shares2))
 	}
-	var Q2 []*bn128.G1
+	var Q2 []*bls.G1
 	Q2 = append(Q2, shares2[0])
 	Q2 = append(Q2, shares2[1])
 	Q2 = append(Q2, shares2[3])

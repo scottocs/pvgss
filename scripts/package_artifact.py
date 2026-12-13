@@ -12,7 +12,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 files = [root / name for name in
          ['README.md', 'go.mod', 'go.sum', 'main.go', '.gitignore', '.env.testnet.example']]
-for name in ['bn128', 'crypto', 'cmd', 'compile', 'scripts', 'experiments', 'results', 'images']:
+for name in ['crypto', 'cmd', 'compile', 'scripts', 'experiments', 'results', 'images']:
     for directory, dirs, names in os.walk(root / name, followlinks=False):
         dirs[:] = [d for d in dirs if d not in ['node_modules', '__pycache__', '.git']
                    and not (Path(directory) / d).is_symlink()]

@@ -11,8 +11,8 @@ from pathlib import Path
 from statistics import median
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--input', type=Path, default=Path('results/pvgss/bench_pvgss_comparison.csv'))
-parser.add_argument('--summary', type=Path, default=Path('results/pvgss/bench_pvgss_comparison_summary.csv'))
+parser.add_argument('--input', type=Path, default=Path('results/bls12-381/pvgss/bench_pvgss_comparison.csv'))
+parser.add_argument('--summary', type=Path, default=Path('results/bls12-381/pvgss/bench_pvgss_comparison_summary.csv'))
 parser.add_argument('--tex', type=Path, default=Path('paper/pvgss.tex'))
 parser.add_argument('--summary-only', action='store_true')
 parser.add_argument('--repeats', type=int, default=3)

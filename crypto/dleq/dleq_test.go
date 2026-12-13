@@ -5,27 +5,27 @@ import (
 	"math/big"
 	"testing"
 
-	bn256 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 )
 
 func TestDLEQProveAndVerify(t *testing.T) {
 	// Generate a random secret
-	secret, err := rand.Int(rand.Reader, bn256.Order)
+	secret, err := rand.Int(rand.Reader, bls.Order)
 	if err != nil {
 		t.Fatalf("Failed to generate secret: %v", err)
 	}
 
 	// Create generators
-	g1 := &bn256.G1{}
+	g1 := &bls.G1{}
 	g1.ScalarBaseMult(big.NewInt(1)) // g1 = generator of G1
 
-	g2 := &bn256.G1{}
+	g2 := &bls.G1{}
 	g2.ScalarBaseMult(big.NewInt(1)) // g2 = generator of G1
 
 	// Calculate powers
 	powers := &Powers{
-		G1: new(bn256.G1).ScalarMult(g1, secret), // g1^secret
-		G2: new(bn256.G1).ScalarMult(g2, secret), // g1^secret
+		G1: new(bls.G1).ScalarMult(g1, secret), // g1^secret
+		G2: new(bls.G1).ScalarMult(g2, secret), // g1^secret
 	}
 
 	// Generate proof
@@ -46,28 +46,28 @@ func TestDLEQProveAndVerify(t *testing.T) {
 
 func TestDLEQVerifyWithWrongSecret(t *testing.T) {
 	// Generate a random secret
-	secret, err := rand.Int(rand.Reader, bn256.Order)
+	secret, err := rand.Int(rand.Reader, bls.Order)
 	if err != nil {
 		t.Fatalf("Failed to generate secret: %v", err)
 	}
 
 	// Generate a different secret for powers
-	wrongSecret, err := rand.Int(rand.Reader, bn256.Order)
+	wrongSecret, err := rand.Int(rand.Reader, bls.Order)
 	if err != nil {
 		t.Fatalf("Failed to generate wrong secret: %v", err)
 	}
 
 	// Create generators
-	g1 := &bn256.G1{}
+	g1 := &bls.G1{}
 	g1.ScalarBaseMult(big.NewInt(1))
 
-	g2 := &bn256.G1{}
+	g2 := &bls.G1{}
 	g2.ScalarBaseMult(big.NewInt(1))
 
 	// Calculate powers with wrong secret
 	powers := &Powers{
-		G1: new(bn256.G1).ScalarMult(g1, wrongSecret), // g1^wrongSecret
-		G2: new(bn256.G1).ScalarMult(g2, wrongSecret), // g1^wrongSecret
+		G1: new(bls.G1).ScalarMult(g1, wrongSecret), // g1^wrongSecret
+		G2: new(bls.G1).ScalarMult(g2, wrongSecret), // g1^wrongSecret
 	}
 
 	// Generate proof with correct secret

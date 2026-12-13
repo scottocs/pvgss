@@ -1,34 +1,33 @@
 // Package mashhadi implements Section 4 of Mashhadi (2017),
-// DOI 10.1016/j.ins.2016.10.040, over Type-3 BN128. Commitments use G1,
+// DOI 10.1016/j.ins.2016.10.040, over Type-3 BLS12-381. Commitments use G1,
 // ciphertexts/openings use G2, and public keys have matching components.
 // The source's Type-1 security theorem is not proved for this port.
 package mashhadi
 
 import (
-	"bytes"
 	"crypto/rand"
 	"fmt"
 	"math/big"
 
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/node"
 )
 
 type PublicKey struct {
-	H1 *bn.G1
-	H2 *bn.G2
+	H1 *bls.G1
+	H2 *bls.G2
 }
 type Parameters struct {
 	Root   *node.Node
 	Matrix [][]*big.Int
-	H1     *bn.G1
-	H2     *bn.G2
+	H1     *bls.G1
+	H2     *bls.G2
 	Keys   []PublicKey
 }
 type Distribution struct {
-	Y           []*bn.G2
-	Commitments []*bn.G1
+	Y           []*bls.G2
+	Commitments []*bls.G1
 }
 
 // Setup and independent generator/key generation are outside the timed phases.
@@ -44,7 +43,7 @@ func Setup(root *node.Node) (*Parameters, []*big.Int, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	p := &Parameters{Root: root, Matrix: matrix, H1: new(bn.G1).ScalarBaseMult(alpha), H2: new(bn.G2).ScalarBaseMult(alpha), Keys: make([]PublicKey, len(matrix))}
+	p := &Parameters{Root: root, Matrix: matrix, H1: new(bls.G1).ScalarBaseMult(alpha), H2: new(bls.G2).ScalarBaseMult(alpha), Keys: make([]PublicKey, len(matrix))}
 	// alpha is setup randomness; only the group generators are retained.
 	sk := make([]*big.Int, len(matrix))
 	for i := range sk {
@@ -52,13 +51,13 @@ func Setup(root *node.Node) (*Parameters, []*big.Int, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		p.Keys[i] = PublicKey{new(bn.G1).ScalarMult(p.H1, sk[i]), new(bn.G2).ScalarMult(p.H2, sk[i])}
+		p.Keys[i] = PublicKey{new(bls.G1).ScalarMult(p.H1, sk[i]), new(bls.G2).ScalarMult(p.H2, sk[i])}
 	}
 	return p, sk, nil
 }
 func nonzero() (*big.Int, error) {
 	for {
-		s, err := rand.Int(rand.Reader, bn.Order)
+		s, err := rand.Int(rand.Reader, bls.Order)
 		if err != nil || s.Sign() != 0 {
 			return s, err
 		}
@@ -76,14 +75,14 @@ func Distribute(p *Parameters, s *big.Int) (*Distribution, error) {
 	rho[0] = new(big.Int).Set(s)
 	for j := 1; j < len(rho); j++ {
 		var err error
-		rho[j], err = rand.Int(rand.Reader, bn.Order)
+		rho[j], err = rand.Int(rand.Reader, bls.Order)
 		if err != nil {
 			return nil, err
 		}
 	}
-	out := &Distribution{Y: make([]*bn.G2, len(matrix)), Commitments: make([]*bn.G1, len(rho))}
+	out := &Distribution{Y: make([]*bls.G2, len(matrix)), Commitments: make([]*bls.G1, len(rho))}
 	for j := range rho {
-		out.Commitments[j] = new(bn.G1).ScalarBaseMult(rho[j])
+		out.Commitments[j] = new(bls.G1).ScalarBaseMult(rho[j])
 	}
 	for i, row := range matrix {
 		value := new(big.Int)
@@ -92,10 +91,10 @@ func Distribute(p *Parameters, s *big.Int) (*Distribution, error) {
 			if m.Sign() != 0 {
 				term.Mul(m, rho[j])
 				value.Add(value, term)
-				value.Mod(value, bn.Order)
+				value.Mod(value, bls.Order)
 			}
 		}
-		out.Y[i] = new(bn.G2).ScalarMult(p.Keys[i].H2, value)
+		out.Y[i] = new(bls.G2).ScalarMult(p.Keys[i].H2, value)
 	}
 	return out, nil
 }
@@ -107,44 +106,46 @@ func VerifyDistribution(p *Parameters, d *Distribution) bool {
 	if d == nil || len(d.Y) != len(p.Matrix) || len(d.Commitments) != len(p.Matrix[0]) {
 		return false
 	}
-	minusG := new(bn.G1).Neg(new(bn.G1).ScalarBaseMult(big.NewInt(1)))
+	minusG := new(bls.G1).Neg(new(bls.G1).ScalarBaseMult(big.NewInt(1)))
 	for i, row := range p.Matrix {
 		x := multiExp(d.Commitments, row)
-		if !bn.PairingCheck([]*bn.G1{x, minusG}, []*bn.G2{p.Keys[i].H2, d.Y[i]}) {
+		if !bls.PairingCheck([]*bls.G1{x, minusG}, []*bls.G2{p.Keys[i].H2, d.Y[i]}) {
 			return false
 		}
 	}
 	return true
 }
 
-func Open(y *bn.G2, sk *big.Int) (*bn.G2, error) {
-	inv := new(big.Int).ModInverse(sk, bn.Order)
+func Open(y *bls.G2, sk *big.Int) (*bls.G2, error) {
+	inv := new(big.Int).ModInverse(sk, bls.Order)
 	if inv == nil {
 		return nil, fmt.Errorf("invalid private key")
 	}
-	return new(bn.G2).ScalarMult(y, inv), nil
+	return new(bls.G2).ScalarMult(y, inv), nil
 }
-func VerifyOpening(p *Parameters, index int, y, share *bn.G2) bool {
+func VerifyOpening(p *Parameters, index int, y, share *bls.G2) bool {
 	if index < 0 || index >= len(p.Keys) || y == nil || share == nil {
 		return false
 	}
-	return bn.PairingCheck([]*bn.G1{p.Keys[index].H1, new(bn.G1).Neg(p.H1)}, []*bn.G2{share, y})
+	return bls.PairingCheck([]*bls.G1{p.Keys[index].H1, new(bls.G1).Neg(p.H1)}, []*bls.G2{share, y})
 }
 
 // ReconstructWithWeights includes the final pairing specified in Sec. 4.4.
 // Weight computation and decryption/verification are separate benchmark phases.
-func ReconstructWithWeights(p *Parameters, shares []*bn.G2, weights []*big.Int) (*bn.GT, error) {
+func ReconstructWithWeights(p *Parameters, shares []*bls.G2, weights []*big.Int) (*bls.GT, error) {
 	if len(shares) == 0 || len(shares) != len(weights) {
 		return nil, fmt.Errorf("invalid reconstruction set")
 	}
-	hs := new(bn.G2).ScalarBaseMult(big.NewInt(0))
+	hs := new(bls.G2).ScalarBaseMult(big.NewInt(0))
 	for i, s := range shares {
 		if s == nil || weights[i] == nil {
 			return nil, fmt.Errorf("nil reconstruction input")
 		}
-		hs.Add(hs, new(bn.G2).ScalarMult(s, weights[i]))
+		hs.Add(hs, new(bls.G2).ScalarMult(s, weights[i]))
 	}
-	return bn.Pair(p.H1, hs), nil
+	return bls.Pair(p.H1, hs), nil
 }
-func Secret(p *Parameters, s *big.Int) *bn.GT { return bn.Pair(p.H1, new(bn.G2).ScalarMult(p.H2, s)) }
-func EqualSecret(a, b *bn.GT) bool            { return bytes.Equal(a.Marshal(), b.Marshal()) }
+func Secret(p *Parameters, s *big.Int) *bls.GT {
+	return bls.Pair(p.H1, new(bls.G2).ScalarMult(p.H2, s))
+}
+func EqualSecret(a, b *bls.GT) bool { return a.Equal(b) }

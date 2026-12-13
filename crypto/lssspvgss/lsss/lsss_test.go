@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	bn128 "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 
 	"pvgss/crypto/node"
 	"testing"
@@ -12,7 +12,7 @@ import (
 
 func TestLSSS(t *testing.T) {
 
-	secret, _ := rand.Int(rand.Reader, bn128.Order)
+	secret, _ := rand.Int(rand.Reader, bls.Order)
 
 	//Access Policy 1
 	nx := 5
@@ -72,8 +72,8 @@ func TestLSSS(t *testing.T) {
 
 func TestGrpLSSS(t *testing.T) {
 
-	secret, _ := rand.Int(rand.Reader, bn128.Order)
-	S := new(bn128.G1).ScalarBaseMult(secret)
+	secret, _ := rand.Int(rand.Reader, bls.Order)
+	S := new(bls.G1).ScalarBaseMult(secret)
 
 	//Access Policy 1
 	nx := 5
@@ -108,7 +108,7 @@ func TestGrpLSSS(t *testing.T) {
 	shares1, _ := GrpShare(S, root1)
 	lsssI1 := make([]int, tx+1)
 	lsssI1[0] = 0
-	recoverShares1 := make([]*bn128.G1, 1+tx)
+	recoverShares1 := make([]*bls.G1, 1+tx)
 	recoverShares1[0] = shares1[0]
 	for i := 1; i < tx+1; i++ {
 		recoverShares1[i] = shares1[i+1]
@@ -124,7 +124,7 @@ func TestGrpLSSS(t *testing.T) {
 	//Test access policy 2
 	shares2, _ := GrpShare(S, root2)
 	lsssI2 := []int{0, 1, 3, 4}
-	recoverShares2 := []*bn128.G1{shares2[0], shares2[1], shares2[3], shares2[4]}
+	recoverShares2 := []*bls.G1{shares2[0], shares2[1], shares2[3], shares2[4]}
 	reconS2, _ := GrpRecon(root2, recoverShares2, lsssI2)
 	fmt.Println("original secret = ", S)
 	fmt.Println("recover secret  = ", reconS2)

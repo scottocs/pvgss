@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"testing"
 
-	bn "pvgss/bn128"
+	bls "pvgss/crypto/bls12381"
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/node"
 )
@@ -35,7 +35,7 @@ func TestDistributionOpeningAndGTReconstruction(t *testing.T) {
 		if !VerifyDistribution(p, d) {
 			t.Fatal("honest distribution rejected")
 		}
-		opened := make([]*bn.G2, len(sk))
+		opened := make([]*bls.G2, len(sk))
 		for i := range sk {
 			opened[i], err = Open(d.Y[i], sk[i])
 			if err != nil {
@@ -44,7 +44,7 @@ func TestDistributionOpeningAndGTReconstruction(t *testing.T) {
 			if !VerifyOpening(p, i, d.Y[i], opened[i]) {
 				t.Fatal("honest opening rejected")
 			}
-			if VerifyOpening(p, i, d.Y[i], new(bn.G2).Add(opened[i], p.H2)) {
+			if VerifyOpening(p, i, d.Y[i], new(bls.G2).Add(opened[i], p.H2)) {
 				t.Fatal("false opening accepted")
 			}
 		}
@@ -59,7 +59,7 @@ func TestDistributionOpeningAndGTReconstruction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			selected := make([]*bn.G2, len(indices))
+			selected := make([]*bls.G2, len(indices))
 			for i, k := range indices {
 				selected[i] = opened[k]
 			}
@@ -83,14 +83,14 @@ func TestDistributionOpeningAndGTReconstruction(t *testing.T) {
 			t.Fatal("one party with too few watchers authorized")
 		}
 		bad := *d
-		bad.Y = append([]*bn.G2{}, d.Y...)
-		bad.Y[len(bad.Y)-1] = new(bn.G2).Add(bad.Y[len(bad.Y)-1], p.H2)
+		bad.Y = append([]*bls.G2{}, d.Y...)
+		bad.Y[len(bad.Y)-1] = new(bls.G2).Add(bad.Y[len(bad.Y)-1], p.H2)
 		if VerifyDistribution(p, &bad) {
 			t.Fatal("corrupt ciphertext accepted")
 		}
 		bad = *d
-		bad.Commitments = append([]*bn.G1{}, d.Commitments...)
-		bad.Commitments[0] = new(bn.G1).Add(bad.Commitments[0], p.H1)
+		bad.Commitments = append([]*bls.G1{}, d.Commitments...)
+		bad.Commitments[0] = new(bls.G1).Add(bad.Commitments[0], p.H1)
 		if VerifyDistribution(p, &bad) {
 			t.Fatal("corrupt commitment accepted")
 		}
@@ -98,16 +98,16 @@ func TestDistributionOpeningAndGTReconstruction(t *testing.T) {
 }
 func TestMultiExpAgainstScalarProducts(t *testing.T) {
 	for _, n := range []int{1, 2, 9, 65} {
-		bases := make([]*bn.G1, n)
+		bases := make([]*bls.G1, n)
 		coeff := make([]*big.Int, n)
-		want := new(bn.G1).ScalarBaseMult(big.NewInt(0))
+		want := new(bls.G1).ScalarBaseMult(big.NewInt(0))
 		for i := range bases {
-			x, err := rand.Int(rand.Reader, bn.Order)
+			x, err := rand.Int(rand.Reader, bls.Order)
 			if err != nil {
 				t.Fatal(err)
 			}
-			bases[i] = new(bn.G1).ScalarBaseMult(x)
-			coeff[i], err = rand.Int(rand.Reader, bn.Order)
+			bases[i] = new(bls.G1).ScalarBaseMult(x)
+			coeff[i], err = rand.Int(rand.Reader, bls.Order)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestMultiExpAgainstScalarProducts(t *testing.T) {
 			} else if i%7 == 1 {
 				coeff[i] = big.NewInt(1)
 			}
-			want.Add(want, new(bn.G1).ScalarMult(bases[i], coeff[i]))
+			want.Add(want, new(bls.G1).ScalarMult(bases[i], coeff[i]))
 		}
 		got := multiExp(bases, coeff)
 		if !bytes.Equal(want.Marshal(), got.Marshal()) {
