@@ -34,7 +34,7 @@ contract FairSwap {
         address[2] parties;
         address[2] tokens;
         uint256[2] amounts;
-        address[] participants; // B, W1, ..., Wn
+        uint256 watcherCount;
         uint256 t;
         uint256 deadline1;
         uint256 deadline2;
@@ -43,14 +43,19 @@ contract FairSwap {
         bool[2] funded;
         bytes32 ctx;
         bytes32[8] tag;
-        bytes32[4][] ciphertexts;
-        mapping(uint256 => bool) watcherOpened;
-        mapping(uint256 => bytes32[4]) watcherShares;
+        bytes32 watcherRoot;
+        mapping(uint256 => uint256) opened; // One bitmap word per 256 watcher rows.
+    }
+    struct RowProof {
+        bytes32[4] ciphertext;
+        bytes32[] siblings;
     }
     mapping(address => bytes32[4]) internal registeredKeys;
     mapping(address => bool) public registered;
     mapping(uint256 => Session) internal sessions;
     event Created(uint256 indexed id);
+    // Archive before lock. C[0] belongs to B and C[i+1] belongs to watchers[i].
+    event RecoveryData(uint256 indexed id, address[] watchers, bytes32[4][] ciphertexts, bytes32 watcherRoot);
     event Released(uint256 indexed id, address submitter, bytes32[4] point);
     event WatcherOpened(uint256 indexed id, uint256 indexed row, bytes32[4] point);
     event Settled(uint256 indexed id, bool success);
@@ -83,16 +88,28 @@ contract FairSwap {
         require(sessions[id].parties[0] != address(0), "unknown session");
         return sessions[id].ctx;
     }
-    function _challenge(Session storage s, Sharing calldata p) internal view returns (uint256) {
-        bytes memory data = abi.encodePacked("PVGSS-TLC-BLS12-381-v1", s.ctx);
-        for (uint256 i; i < s.participants.length; ++i) {
-            bytes32[4] storage k = registeredKeys[s.participants[i]];
-            data = abi.encodePacked(data, k);
+    function watcherRoot(uint256 id) external view returns (bytes32) {
+        require(sessions[id].parties[0] != address(0), "unknown session");
+        return sessions[id].watcherRoot;
+    }
+    function _challenge(Session storage s, Terms calldata terms, Sharing calldata p) internal view returns (uint256) {
+        // One transcript buffer, with exactly the original packed word order.
+        uint256 m = p.C.length;
+        bytes32[] memory words = new bytes32[](12 * m + 16);
+        for (uint256 i; i < m; ++i) {
+            bytes32[4] storage k = registeredKeys[i == 0 ? terms.counterparty : terms.watchers[i-1]];
+            for (uint256 j; j < 4; ++j) {
+                uint256 pos = 4*i + j;
+                words[pos] = k[j];
+                words[4*m + pos] = p.C[i][j];
+                words[8*m + 8 + pos] = p.Cp[i][j];
+            }
         }
-        for (uint256 i; i < p.C.length; ++i) data = abi.encodePacked(data, p.C[i]);
-        data = abi.encodePacked(data, p.tag);
-        for (uint256 i; i < p.Cp.length; ++i) data = abi.encodePacked(data, p.Cp[i]);
-        return uint256(sha256(abi.encodePacked(data, p.tagCommit))) % Q;
+        for (uint256 j; j < 8; ++j) {
+            words[8*m + j] = p.tag[j];
+            words[12*m + 8 + j] = p.tagCommit[j];
+        }
+        return uint256(sha256(abi.encodePacked("PVGSS-TLC-BLS12-381-v1", s.ctx, words))) % Q;
     }
     function commit(uint256 nonce, Terms calldata terms, Sharing calldata p) external returns (uint256 id) {
         require(terms.counterparty != msg.sender && registered[terms.counterparty], "invalid parties");
@@ -104,31 +121,31 @@ contract FairSwap {
         require(s.parties[0] == address(0), "session exists");
         s.parties = [msg.sender, terms.counterparty]; s.tokens = terms.tokens; s.amounts = terms.amounts;
         s.t = terms.t; s.mode = terms.mode; s.deadline1 = terms.deadline1; s.deadline2 = terms.deadline2;
-        s.participants.push(terms.counterparty);
+        s.watcherCount = terms.watchers.length;
         for (uint256 i; i < terms.watchers.length; ++i) {
             address watcher = terms.watchers[i];
             require(watcher != msg.sender && registered[watcher], "invalid watcher");
-            for (uint256 j; j < s.participants.length; ++j) require(watcher != s.participants[j], "duplicate role");
-            s.participants.push(watcher);
+            require(watcher != terms.counterparty, "duplicate role");
+            for (uint256 j; j < i; ++j) require(watcher != terms.watchers[j], "duplicate role");
         }
         s.ctx = previewContext(msg.sender, nonce, terms);
-        uint256 m = s.participants.length;
+        uint256 m = terms.watchers.length + 1;
         require(p.C.length == m && p.Cp.length == m && p.responses.length == m && p.shat < Q, "invalid dimensions");
-        uint256 c = _challenge(s, p);
+        uint256 c = _challenge(s, terms, p);
         for (uint256 i; i < m; ++i) {
             require(p.responses[i] < Q, "noncanonical response");
-            bytes32[4] memory r = _msm(p.C[i], c, registeredKeys[s.participants[i]], p.responses[i]);
+            bytes32[4] memory r = _msm(p.C[i], c, registeredKeys[i == 0 ? terms.counterparty : terms.watchers[i-1]], p.responses[i]);
             require(_equal(r, p.Cp[i]), "ciphertext proof");
         }
-        bytes memory seedData = abi.encodePacked("PVGSS-TLC-DUAL-BLS12-381-v1", s.ctx, c, p.shat);
-        for (uint256 i; i < m; ++i) seedData = abi.encodePacked(seedData, p.responses[i]);
+        bytes memory seedData = abi.encodePacked("PVGSS-TLC-DUAL-BLS12-381-v1", s.ctx, c, p.shat, p.responses);
         _testShares(p.responses, s.t, p.shat, s.mode >= 2, sha256(seedData));
         bytes32[4] memory g = _generator();
         // Negate the scalars in Fr, avoiding 381-bit base-field subtraction.
         require(_pair(abi.encode(g, p.tagCommit, _mul(g, Q-c), p.tag,
             _mul(g, Q-p.shat), _generator2())), "root proof");
         s.tag = p.tag;
-        for (uint256 i; i < m; ++i) s.ciphertexts.push(p.C[i]);
+        s.watcherRoot = _watcherRoot(s.ctx, terms.watchers, p.C);
+        emit RecoveryData(id, terms.watchers, p.C, s.watcherRoot);
         s.funded[0] = true; s.state = 5;
         require(ISwapToken(s.tokens[0]).transferFrom(msg.sender,address(this),s.amounts[0]), "escrow failed");
         s.state = 0;
@@ -154,23 +171,64 @@ contract FairSwap {
         require(block.timestamp>=s.deadline1 && block.timestamp<s.deadline2, "complaint closed");
         s.state=2;
     }
-    function submitWatcherShare(uint256 id, uint256 row, bytes32[4] calldata k, bytes32[4] calldata a, bytes32[4] calldata b, uint256 z) external {
+    // The fixed-size leaf encoding is distinct from a 64-byte internal node.
+    function _leaf(bytes32 ctx, uint256 row, address watcher, bytes32[4] calldata c) private pure returns (bytes32) {
+        return keccak256(abi.encode(ctx, row, watcher, c));
+    }
+    function _watcherRoot(bytes32 ctx, address[] calldata watchers, bytes32[4][] calldata c) private pure returns (bytes32) {
+        uint256 width = watchers.length;
+        bytes32[] memory level = new bytes32[](width);
+        for (uint256 i; i < width; ++i) level[i] = _leaf(ctx, i+1, watchers[i], c[i+1]);
+        while (width > 1) {
+            for (uint256 i; i < width; i += 2) {
+                bytes32 right = i+1 < width ? level[i+1] : level[i];
+                level[i/2] = keccak256(abi.encode(level[i], right));
+            }
+            width = (width + 1) / 2;
+        }
+        return level[0];
+    }
+    function _checkRow(Session storage s, uint256 row, RowProof calldata proof) private view {
+        uint256 width = s.watcherCount;
+        require(row > 0 && row <= width, "invalid row");
+        uint256 pos = row - 1;
+        bytes32 node = _leaf(s.ctx, row, msg.sender, proof.ciphertext);
+        for (uint256 i; i < proof.siblings.length; ++i) {
+            require(width > 1, "extra sibling");
+            bytes32 sibling = proof.siblings[i];
+            if (pos % 2 == 0) {
+                if (pos + 1 == width) require(sibling == node, "padding");
+                node = keccak256(abi.encode(node, sibling));
+            } else {
+                node = keccak256(abi.encode(sibling, node));
+            }
+            pos /= 2;
+            width = (width + 1) / 2;
+        }
+        require(width == 1 && node == s.watcherRoot, "invalid watcher proof");
+    }
+    function submitWatcherShare(uint256 id, uint256 row, bytes32[4] calldata k, bytes32[4] calldata a, bytes32[4] calldata b, uint256 z, RowProof calldata proof) external {
         Session storage s=sessions[id];
         require(s.state==2 && block.timestamp<s.deadline2, "recovery closed");
-        require(row>=1 && row<s.participants.length && s.participants[row]==msg.sender && !s.watcherOpened[row], "invalid watcher");
+        _checkRow(s, row, proof);
+        uint256 word = (row - 1) >> 8;
+        uint256 bit = uint256(1) << ((row - 1) & 255);
+        require(s.opened[word] & bit == 0, "already opened");
         require(z<Q,"noncanonical response");
-        bytes32[4] storage c=s.ciphertexts[row]; bytes32[4] storage pk=registeredKeys[msg.sender];
+        bytes32[4] calldata c=proof.ciphertext; bytes32[4] storage pk=registeredKeys[msg.sender];
         bytes32[4] memory g = _generator();
         uint256 challenge = uint256(sha256(abi.encodePacked("PVGSS-TLC-OPEN-BLS12-381-v1",
             s.ctx, row, g, k, pk, c, a, b))) % Q;
         // Recover each commitment with a single two-term MSM.
         require(_equal(a, _msm(g, z, pk, Q-challenge)), "opening key proof");
         require(_equal(b, _msm(k, z, c, Q-challenge)), "opening share proof");
-        s.watcherOpened[row]=true; s.watcherShares[row]=k;
+        s.opened[word] |= bit;
         emit WatcherOpened(id,row,k);
     }
-    function watcherShare(uint256 id,uint256 row) external view returns (bool,bytes32[4] memory) {
-        return (sessions[id].watcherOpened[row],sessions[id].watcherShares[row]);
+    function isOpened(uint256 id,uint256 row) external view returns (bool) {
+        if (row == 0) return false;
+        uint256 bit = uint256(1) << ((row - 1) & 255);
+        return sessions[id].opened[(row - 1) >> 8] & bit != 0;
     }
     function status(uint256 id) external view returns (uint8,bool[2] memory) {return (sessions[id].state,sessions[id].funded);}
     function refund(uint256 id) external {
@@ -195,11 +253,24 @@ contract FairSwap {
     }
     function _testShares(uint256[] calldata h,uint256 t,uint256 root,bool dual,bytes32 seed) internal view {
         uint256 n=h.length-1;
+        if (!dual) {
+            // The watcher abscissae are 1..n. Interpolation at 0 must give
+            // 2*h_B-root. These n+1 evaluations fit a polynomial of degree
+            // < t iff all t-th forward differences vanish modulo Q.
+            uint256[] memory d = h;
+            d[0] = addmod(mulmod(2,h[0],Q),Q-root,Q);
+            for (uint256 level; level < t; ++level) {
+                uint256 end = n - level;
+                for (uint256 i; i < end; ++i) {
+                    d[i] = addmod(d[i+1], Q-d[i], Q);
+                }
+            }
+            for (uint256 i; i <= n-t; ++i) require(d[i] == 0, "inconsistent sharing");
+            return;
+        }
         uint256[] memory w=new uint256[](n); for(uint256 i;i<n;++i) w[i]=h[i+1];
-        require(root==addmod(mulmod(2,h[0],Q),Q-_interpolate(w,t,0),Q),"root response");
-        if(!dual) {
-            for(uint256 i=t;i<n;++i) require(w[i]==_interpolate(w,t,i+1),"inconsistent sharing");
-        } else if(n>t) {
+        require(root==addmod(mulmod(2,h[0],Q),Q-_interpolate(w,t,0),Q), "root response");
+        if(n>t) {
             uint256[] memory factorial=new uint256[](n); factorial[0]=1;
             for(uint256 i=1;i<n;++i) factorial[i]=mulmod(factorial[i-1],i,Q);
             uint256[] memory f=new uint256[](n-t);

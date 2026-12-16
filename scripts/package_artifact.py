@@ -4,33 +4,37 @@
 import gzip
 import hashlib
 import io
-import os
 import re
 import tarfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-files = [root / name for name in
-         ['README.md', 'go.mod', 'go.sum', 'main.go', '.gitignore', '.env.testnet.example']]
-for name in ['crypto', 'cmd', 'compile', 'scripts', 'experiments', 'results', 'images']:
-    for directory, dirs, names in os.walk(root / name, followlinks=False):
-        dirs[:] = [d for d in dirs if d not in ['node_modules', '__pycache__', '.git']
-                   and not (Path(directory) / d).is_symlink()]
-        for name in names:
-            path = Path(directory) / name
-            relative = path.relative_to(root)
-            if path.is_symlink() or name.startswith('.') or path.suffix in [
-                    '.pyc', '.abi', '.bin', '.bin-runtime', '.tex', '.bib', '.cls', '.sty', '.bst',
-                    '.aux', '.bbl', '.blg', '.fls', '.fdb_latexmk', '.pdf'] or name.endswith('.synctex.gz'):
-                continue
-            if relative.parts[0] == 'compile' and path.suffix not in ['.sol', '.sh', '.json']:
-                continue
-            files.append(path)
+# Only source inputs and public documentation belong in the review archive.
+patterns = [
+    'README.md', 'go.mod', 'go.sum', 'main.go', '.gitignore', '.env.testnet.example',
+    'crypto/**/*.go', 'cmd/**/*.go', 'compile/compile.sh', 'compile/package.json',
+    'compile/package-lock.json', 'compile/contract/*/*.sol', 'scripts/*.py',
+    'experiments/geth/README.md', 'experiments/geth/genesis-glamsterdam.json',
+    'experiments/opstack/README.md', 'experiments/opstack/network_params.yaml',
+    'experiments/opstack/prepare.go', 'images/dex_acp.png', 'images/dex_overview.png',
+]
+files = []
+for pattern in patterns:
+    matches = list(root.glob(pattern))
+    if not matches:
+        raise ValueError(f'missing source input {pattern}')
+    for path in matches:
+        if not path.is_file() or path.resolve() != path or any(
+                part.startswith('.') and part not in {'.gitignore', '.env.testnet.example'}
+                for part in path.relative_to(root).parts):
+            raise ValueError(f'unexpected source path {path.relative_to(root)}')
+        files.append(path)
 
 output = root / 'output/artifact/pvgss-anonymous.tar.gz'
 output.parent.mkdir(parents=True, exist_ok=True)
 manifest = []
-with output.open('wb') as stream, gzip.GzipFile(filename='', fileobj=stream, mode='wb', mtime=0) as compressed:
+stream = io.BytesIO()
+with gzip.GzipFile(filename='', fileobj=stream, mode='wb', mtime=0) as compressed:
     with tarfile.open(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
         def add(name, data, executable=False):
             info = tarfile.TarInfo('pvgss/' + name)
@@ -47,7 +51,14 @@ with output.open('wb') as stream, gzip.GzipFile(filename='', fileobj=stream, mod
                 raise ValueError(f'local path found in {name}')
             if re.search(rb'github\.com/[^/\s]+/pvgss\b', data):
                 raise ValueError(f'non-anonymous project URL found in {name}')
+            if re.search(rb'[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b', data):
+                raise ValueError(f'email address found in {name}')
+            if name == '.env.testnet.example' and any(
+                    line.split(b'=', 1)[-1].strip() for line in data.splitlines()
+                    if b'=' in line and not line.lstrip().startswith(b'#')):
+                raise ValueError('the example environment must contain only empty settings')
             add(name, data, path.suffix == '.sh')
             manifest.append(hashlib.sha256(data).hexdigest() + '  ' + name)
         add('MANIFEST.sha256', ('\n'.join(manifest) + '\n').encode())
+output.write_bytes(stream.getvalue())
 print(f'Wrote {output.relative_to(root)} ({len(files)} files).')

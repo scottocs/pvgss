@@ -3,12 +3,12 @@
 import csv
 import datetime as dt
 import json
+import time
+import urllib.request
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
-
-from query_op_gas_price import rpc
 
 
 endpoint = 'https://mainnet.optimism.io'
@@ -16,7 +16,24 @@ oracle = '0x420000000000000000000000000000000000000F'
 block = 160263812
 priority = 1_000_000  # wei per gas
 eth_usd = 1662
-directory = Path('results/bls12-381/fair_swap_l2')
+directory = Path('results/bls12-381/glamsterdam/fair_swap_l2')
+
+
+def rpc(endpoint, method, params):
+    payload = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params)).encode()
+    for attempt in range(3):
+        try:
+            request = urllib.request.Request(endpoint, data=payload,
+                                             headers={'Content-Type': 'application/json'})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                result = json.load(response)
+            if 'error' in result:
+                raise RuntimeError(result['error'])
+            return result['result']
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(1)
 
 
 @lru_cache(None)

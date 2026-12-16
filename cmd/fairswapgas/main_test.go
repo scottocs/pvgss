@@ -26,7 +26,7 @@ func TestGethBenchmarks(t *testing.T) {
 	}
 	out := *testGethOutput
 	if out == "" {
-		out = filepath.Join("..", "..", "results", "bls12-381", "fair_swap")
+		out = filepath.Join("..", "..", "results", "bls12-381", "glamsterdam", "fair_swap")
 	}
 	for _, c := range []struct {
 		name      string
@@ -44,7 +44,7 @@ func TestOPStackBenchmarks(t *testing.T) {
 	}
 	out := *testOPOutput
 	if out == "" {
-		out = filepath.Join("..", "..", "results", "bls12-381", "fair_swap_l2")
+		out = filepath.Join("..", "..", "results", "bls12-381", "glamsterdam", "fair_swap_l2")
 	}
 	for _, c := range []struct {
 		name, counts string

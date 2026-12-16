@@ -24,7 +24,7 @@ a Mashhadi comparison, and Solidity experiments on Geth L1 and OP Stack L2.
 * `compile/`: Solidity contracts and binding-generation script.
 * `cmd/`: off-chain benchmarks, pvTLC gas measurements, and testnet deployment.
 * `experiments/`: local Geth and OP Stack setup instructions.
-* `results/`: measurements, receipts, and summaries used in the paper.
+* `results/`: locally generated measurements, receipts, and summaries (Git-ignored).
 * `scripts/`: data validation, summaries, and historical OP fee queries.
 
 ## How to run
@@ -44,7 +44,7 @@ Run commands from the repository root.
    bash compile/compile.sh
    ```
 
-3. Run tests, including FairSwap on Geth's in-memory Prague EVM:
+3. Run the tests, including FairSwap with Geth's in-memory BLS12-381 precompiles:
 
    ```bash
    go test ./...
@@ -61,27 +61,18 @@ Run commands from the repository root.
    Results are in `results/bls12-381/pvgss/`. The sharing benchmark includes proof
    generation and matrix construction; verification reuses public-policy caches.
 
-5. For gas measurements, start the [Geth L1 dev chain](experiments/geth/README.md).
-   For L2 measurements, use the [OP Stack setup](experiments/opstack/README.md).
+5. Run the [Geth 1.17.11 Glamsterdam measurements](experiments/geth/README.md#glamsterdam-on-geth-11711)
+   for both thresholds. The local chain listens on port 18546.
 
-6. Measure L1 pvTLC gas:
+6. Run the [OP Stack measurements](experiments/opstack/README.md) using the same
+   compiled bytecode. L1 and L2 data go to the local `fair_swap/` and
+   `fair_swap_l2/` directories under `results/bls12-381/glamsterdam/`.
+   Raw receipts accompany the CSV files. Use `--summary-only` with the L1 and
+   off-chain summarizers to run without the local manuscript.
 
-   ```bash
-   go run ./cmd/fairswapgas -geth -rpc http://127.0.0.1:18545 -repeat 3
-   python3 scripts/summarize_fair_swap.py --summary-only
-   go run ./cmd/fairswapgas -geth -rpc http://127.0.0.1:18545 -t 0 -repeat 3 \
-     -out results/bls12-381/fair_swap/fair_swap_majority_gas.csv
-   python3 scripts/summarize_fair_swap.py --summary-only \
-     --input results/bls12-381/fair_swap/fair_swap_majority_gas.csv \
-     --summary results/bls12-381/fair_swap/fair_swap_majority_summary.csv \
-     --baseline results/bls12-381/fair_swap/fair_swap_summary.csv
-   ```
-
-   L1 and L2 results are separate in `results/bls12-381/fair_swap/` and `results/bls12-381/fair_swap_l2/`.
-   Raw receipts accompany the CSV files. Summarizers work without the manuscript
-   using `--summary-only`; local manuscript updates preserve inline plot layouts.
-
-   Create an anonymous source archive with `python3 scripts/package_artifact.py`.
+   Run `python3 scripts/package_artifact.py` to build the anonymous source
+   archive in `output/artifact/`. The archive excludes measurements, local
+   configuration, generated bindings and Git history.
 
 7. Run the standalone example:
 
@@ -112,8 +103,24 @@ witness `S_A` atomically exchanges both assets, giving three optimistic calls.
 </div>
 
 The recovery policy is `2-of(Bob,t-of(W1,...,Wn))`, with `n+1` shareholders.
-Watchers need only their registered keys and remain inactive on the optimistic
-path. A public root tag binds the sharing to the release witness.
+A public root tag binds the sharing to the release witness. Watchers remain
+inactive on the optimistic path.
+
+To limit state creation under Glamsterdam, `commit` verifies the full sharing,
+stores a Merkle root over watcher rows, and emits the ordered addresses and
+ciphertexts in `RecoveryData`. Row 0 belongs to Bob. Each watcher leaf commits
+to the session context, one-based row, address and ciphertext. An odd last
+node is paired with itself.
+
+Before locking, Bob reads the mined transaction, checks the agreed terms,
+verifies the proof from calldata against the registered keys, and checks the
+event against calldata and the stored root. The runner retains Bob's ciphertext
+and all watcher proofs in memory until settlement. For use across restarts,
+save these public data locally or retain access to the historical receipts.
+A watcher can reconstruct its path from the event or obtain it from Bob.
+It supplies the ciphertext and path with its decryption proof. The contract
+records accepted rows in a bitmap and emits each verified share in
+`WatcherOpened`. The new interface and storage layout require a fresh deployment.
 
 <div align="center">
 <img src="images/dex_acp.png" alt="Bob and a threshold of watchers form a recovery set" width="40%" />

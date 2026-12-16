@@ -26,7 +26,7 @@ func main() {
 	l2RPC := flag.String("l2", "", "local L2 RPC")
 	wallets := flag.String("wallets", "", "local op-deployer wallets.json")
 	rollup := flag.String("rollup", "", "local rollup-2151908.json")
-	out := flag.String("out", "results/bls12-381/fair_swap_l2/network_setup.json", "public setup record")
+	out := flag.String("out", "results/bls12-381/glamsterdam/fair_swap_l2/network_setup.json", "public setup record")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()

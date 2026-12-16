@@ -25,12 +25,12 @@ go run ./experiments/opstack \
   -wallets /tmp/pvtlc-op-deployer-configs/wallets.json \
   -rollup /tmp/pvtlc-op-deployer-configs/rollup-2151908.json
 go run ./cmd/fairswapgas -opstack -rpc "$PVGSS_L2_RPC" \
-  -n 1,28 -t 1 -repeat 3 -out results/bls12-381/fair_swap_l2/opstack_gas.csv
+  -n 1,28 -t 1 -repeat 3 -out results/bls12-381/glamsterdam/fair_swap_l2/opstack_gas.csv
 go run ./cmd/fairswapgas -opstack -rpc "$PVGSS_L2_RPC" \
-  -n 28 -t 0 -repeat 3 -out results/bls12-381/fair_swap_l2/opstack_majority_gas.csv
+  -n 28 -t 0 -repeat 3 -out results/bls12-381/glamsterdam/fair_swap_l2/opstack_majority_gas.csv
 python3 scripts/summarize_opstack.py --input \
-  results/bls12-381/fair_swap_l2/opstack_gas.csv \
-  results/bls12-381/fair_swap_l2/opstack_majority_gas.csv
+  results/bls12-381/glamsterdam/fair_swap_l2/opstack_gas.csv \
+  results/bls12-381/glamsterdam/fair_swap_l2/opstack_majority_gas.csv
 ```
 
 Modes `0,2` select Shamir Exact and Dual. Use `-op-modes 0,1,2,3` for all four

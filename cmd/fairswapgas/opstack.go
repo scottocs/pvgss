@@ -21,6 +21,7 @@ import (
 	"pvgss/crypto/lssspvgss/lsss"
 	"pvgss/crypto/ssspvgss"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -156,7 +157,11 @@ func newOPRunner(o opOptions, count int) *runner {
 		key, err := crypto.GenerateKey()
 		must(err)
 		address := crypto.PubkeyToAddress(key.PublicKey)
-		tx := types.NewTx(&types.DynamicFeeTx{ChainID: r.chain, Nonce: nonce + uint64(i), GasTipCap: tip, GasFeeCap: feeCap, Gas: 21000, To: &address, Value: new(big.Int).Exp(big.NewInt(10), big.NewInt(19), nil)})
+		// Amsterdam charges state gas for funding a previously empty account.
+		value := new(big.Int).Exp(big.NewInt(10), big.NewInt(19), nil)
+		gas, err := r.eth.EstimateGas(r.ctx, ethereum.CallMsg{From: funderAddress, To: &address, Value: value})
+		must(err)
+		tx := types.NewTx(&types.DynamicFeeTx{ChainID: r.chain, Nonce: nonce + uint64(i), GasTipCap: tip, GasFeeCap: feeCap, Gas: gas, To: &address, Value: value})
 		tx, err = types.SignTx(tx, types.LatestSignerForChainID(r.chain), funder)
 		must(err)
 		must(r.eth.SendTransaction(r.ctx, tx))
@@ -244,16 +249,20 @@ func runOPStack(o opOptions) {
 	code, err := r.eth.CodeAt(r.ctx, r.address, nil)
 	must(err)
 	digest := sha256.Sum256(code)
-	meta := map[string]any{"protocol": "pvTLC", "curve": "BLS12-381", "network": "local OP Stack", "chain_id": r.chain.String(), "client": client, "rpc": o.endpoint, "created_utc": time.Now().UTC().Format(time.RFC3339), "policy": "2-of(B,t-of(W1,...,Wn))", "watchers": ns, "threshold_flag": o.threshold, "modes": modes, "repeats": o.repetitions, "checks": o.checks, "complaint_deadline_seconds": o.deadline, "runtime_sha256": fmt.Sprintf("%x", digest), "contract": r.address.Hex(), "session_isolation": "independent sessions, common deployment; exchanged tokens returned after each completed session to reproduce the original zero recipient balances; no snapshot or time-travel RPC", "fee_accounting": "native sender balance decrease, cross-checked against receipt execution fee and l1Fee; remainder is operator fee", "notes": "Actual local-devnet fees; not mainnet quotations. Deployment, key registration, approvals, balance restoration, and watcher incentives are excluded from lifecycle totals.", "receipts": r.op.fees}
+	meta := map[string]any{"protocol": "pvTLC", "pre_lock_verification": "commit calldata, registered keys, tagged PVGSS proof, RecoveryData and stored watcher root", "curve": "BLS12-381", "network": "local OP Stack", "chain_id": r.chain.String(), "client": client, "rpc": o.endpoint, "created_utc": time.Now().UTC().Format(time.RFC3339), "policy": "2-of(B,t-of(W1,...,Wn))", "watchers": ns, "threshold_flag": o.threshold, "modes": modes, "repeats": o.repetitions, "checks": o.checks, "complaint_deadline_seconds": o.deadline, "runtime_sha256": fmt.Sprintf("%x", digest), "contract": r.address.Hex(), "session_isolation": "independent sessions, common deployment; exchanged tokens returned after each completed session to reproduce the original zero recipient balances; no snapshot or time-travel RPC", "fee_accounting": "native sender balance decrease, cross-checked against receipt execution fee and l1Fee; remainder is operator fee", "notes": "Actual local-devnet fees; not mainnet quotations. Deployment, key registration, approvals, balance restoration, and watcher incentives are excluded from lifecycle totals.", "receipts": r.op.fees}
 	if o.geth {
 		meta["network"] = "local Geth L1"
 		meta["compiler"] = "solc 0.8.25, via-ir, optimize-runs=1, evm=paris"
 		meta["fee_accounting"] = "receipt gasUsed times effectiveGasPrice, independently checked against native sender balance decrease"
 		meta["scenario_isolation"] = meta["session_isolation"]
 		meta["block_production"] = "Geth --dev.period=0; excluded zero-value self-transfers advance block timestamps for complaints"
-		genesis, err := r.eth.HeaderByNumber(r.ctx, big.NewInt(0))
-		must(err)
-		meta["genesis_hash"] = genesis.Hash().Hex()
+		// The Go client's older Header type omits Amsterdam fields when hashing.
+		var genesis struct{ Hash common.Hash }
+		must(r.rpc.CallContext(r.ctx, &genesis, "eth_getBlockByNumber", "0x0", false))
+		if genesis.Hash == (common.Hash{}) {
+			panic("missing Geth genesis hash")
+		}
+		meta["genesis_hash"] = genesis.Hash.Hex()
 	}
 	data, err := json.MarshalIndent(meta, "", "  ")
 	must(err)
@@ -289,11 +298,9 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 		reject(r.contract.Commit(r.rejectingAuth(1), nonce, terms, encoded))
 	}
 	rows := []row{{"", "commit", r.tx(r.contract.Commit(r.auth(0), nonce, terms, encoded))}}
-	cached, err := r.contract.Context(nil, id)
-	must(err)
-	if cached != ctx {
-		panic("cached context mismatch")
-	}
+	archive := r.verifyCommitment(rows[0].receipt, id, nonce, terms)
+	paths := archive.paths
+	ctx = archive.context
 	r.checkState(id, 0)
 	rows = append(rows, row{"", "lock", r.tx(r.contract.Lock(r.auth(1), id))})
 	r.checkState(id, 1)
@@ -319,22 +326,22 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 		}
 		rows = append(rows, row{"", "complain", r.tx(r.contract.Complain(r.auth(1), id))})
 		r.checkState(id, 2)
-		local, _, err := fairswap.Open(proof.C[0], r.sk[1], ctx, 0)
+		local, _, err := fairswap.Open(archive.local, r.sk[1], ctx, 0)
 		must(err)
 		shares, indices := []*bls.G1{local}, []int{0}
 		var openings []*types.Transaction
 		for i := 0; i < t; i++ {
 			index, account := i+1, i+2
-			k, p, err := fairswap.Open(proof.C[index], r.sk[account], ctx, index)
+			k, p, err := fairswap.Open(decodePoint(paths[index].Ciphertext), r.sk[account], ctx, index)
 			must(err)
 			if checks {
 				wrong := ctx
 				wrong[0] ^= 1
-				_, bad, err := fairswap.Open(proof.C[index], r.sk[account], wrong, index)
+				_, bad, err := fairswap.Open(decodePoint(paths[index].Ciphertext), r.sk[account], wrong, index)
 				must(err)
-				reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(bad.C1), point(bad.C2), bad.Response))
+				reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(bad.C1), point(bad.C2), bad.Response, paths[index]))
 			}
-			tx, err := r.contract.SubmitWatcherShare(r.auth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response)
+			tx, err := r.contract.SubmitWatcherShare(r.auth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response, paths[index])
 			must(err)
 			openings = append(openings, tx)
 			shares = append(shares, k)
@@ -344,20 +351,20 @@ func (r *runner) runOPCase(n, t int, mode uint8, recovery bool, deadline uint64,
 		for i, tx := range openings {
 			index, account := i+1, i+2
 			rows = append(rows, row{"", "watcher_open", r.wait(tx)})
-			ok, stored, err := r.contract.WatcherShare(nil, id, big.NewInt(int64(index)))
-			must(err)
-			if !ok || !decodePoint(stored).Equal(shares[index]) {
-				panic("accepted watcher share mismatch")
+			stored := r.readOpening(rows[len(rows)-1].receipt, id, big.NewInt(int64(index)))
+			if !decodePoint(stored).Equal(shares[index]) {
+				panic("wrong watcher event")
 			}
+			shares[index] = decodePoint(stored)
 			if checks {
-				k, p, err := fairswap.Open(proof.C[index], r.sk[account], ctx, index)
+				k, p, err := fairswap.Open(decodePoint(paths[index].Ciphertext), r.sk[account], ctx, index)
 				must(err)
-				reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response))
+				reject(r.contract.SubmitWatcherShare(r.rejectingAuth(account), id, big.NewInt(int64(index)), point(k), point(p.C1), point(p.C2), p.Response, paths[index]))
 			}
 		}
 		recovered, err := lsss.GrpRecon(root, shares, indices)
 		must(err)
-		if !recovered.Equal(witness) || !fairswap.VerifyRelease(recovered, proof.Tag) {
+		if !recovered.Equal(witness) || !fairswap.VerifyRelease(recovered, archive.tag) {
 			panic("recovered witness mismatch")
 		}
 		rows = append(rows, row{"", "release_recovered", r.tx(r.contract.Release(r.auth(1), id, point(recovered)))})
